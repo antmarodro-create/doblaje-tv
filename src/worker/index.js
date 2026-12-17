@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { SessionRoom } from './session-do.js';
-import { getCatalog, pickClip, allClips } from './catalog.js';
+import { getCatalog, getTrailers, pickClip, allClips } from './catalog.js';
 import { trackExt, trackKey } from './track.js';
 
 // La clase Durable Object debe exportarse desde el módulo principal.
@@ -34,6 +34,9 @@ app.post('/api/sessions', async (c) => {
 });
 
 app.get('/api/catalog', async (c) => c.json(await getCatalog(c.env)));
+
+// Tráilers de YouTube (embed oficial, sin descargas).
+app.get('/api/trailers', async (c) => c.json(await getTrailers(c.env)));
 
 // Selección automática de escena según el número de jugadores (misma regla que la DO).
 app.get('/api/catalog/pick', (c) => {

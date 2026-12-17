@@ -8,16 +8,24 @@ export async function loadTracks(code) {
   return r.json();
 }
 
+async function ctxResume(ctx) {
+  try {
+    await ctx.resume();
+  } catch {}
+}
+
 export class FinalPlayer {
   /**
-   * @param {{video: HTMLVideoElement, clip: any, tracks: any[], onCaption?: Function, onTick?: Function}} opts
+   * @param {{video: HTMLVideoElement, clip: any, tracks: any[], onCaption?: Function, onTick?: Function, vocal?: any, bedLevel?: number}} opts
    */
-  constructor({ video, clip, tracks, onCaption, onTick }) {
+  constructor({ video, clip, tracks, onCaption, onTick, vocal, bedLevel }) {
     this.video = video;
     this.clip = clip;
     this.tracks = tracks;
     this.onCaption = onCaption || (() => {});
     this.onTick = onTick || (() => {});
+    this.vocal = vocal || null;
+    this.bedLevel = bedLevel == null ? 1 : bedLevel;
     this.ctx = null;
     this.dest = null;
     this.buffers = [];
@@ -47,6 +55,8 @@ export class FinalPlayer {
         return await this.ctx.decodeAudioData(ab);
       })
     );
+    // El bed (música sin diálogo) también entra en la mezcla de exportación.
+    if (this.vocal && this.vocal.ready) this.vocal.connectDest(this.dest);
     this._prepared = true;
   }
 
@@ -107,8 +117,15 @@ export class FinalPlayer {
 
   async play() {
     await this.prepare();
-    if (this.ctx.state === 'suspended') await this.ctx.resume();
-    this.video.muted = true;
+    if (this.ctx.state === 'suspended') await ctxResume(this.ctx);
+    // Bed: música/ambiente sin diálogo (cancelación de centro) a nivel elegido.
+    if (this.vocal && this.vocal.ready) {
+      this.vocal.setMode('karaoke', { resume: true });
+      this.vocal.setLevel(this.bedLevel);
+      this.video.muted = false;
+    } else {
+      this.video.muted = true;
+    }
     this.video.currentTime = 0;
     this._buildSources();
     this._startClock();

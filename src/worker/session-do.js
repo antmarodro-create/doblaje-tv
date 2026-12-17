@@ -192,6 +192,21 @@ export class SessionRoom {
           const c = findClip(m.clipId);
           if (c) this.room.clip = c;
         }
+        // Tráiler de YouTube: el anfitrión manda el objeto clip ya formado.
+        if (m.phase === 'preview' && m.clip && m.clip.source === 'youtube' && m.clip.youtubeId) {
+          this.room.clip = {
+            id: String(m.clip.id || 'yt-' + m.clip.youtubeId).slice(0, 60),
+            source: 'youtube',
+            youtubeId: String(m.clip.youtubeId).slice(0, 20),
+            title: String(m.clip.title || 'Tráiler').slice(0, 120),
+            movieTitle: String(m.clip.movieTitle || '').slice(0, 120),
+            poster: m.clip.poster ? String(m.clip.poster).slice(0, 300) : null,
+            castellano: !!m.clip.castellano,
+            durationSec: 0,
+            free: true,
+            roles: []
+          };
+        }
         if (m.phase === 'lobby') {
           this.room.clip = null;
           this.room.clipStart = null;
@@ -213,16 +228,24 @@ export class SessionRoom {
           this.reply(ctx, { t: 'error', code: 'no-players' });
           return;
         }
-        const clip = m.clipId ? findClip(m.clipId) : pickClip(allClips(), n);
+        // Si ya hay un tráiler de YouTube seleccionado, se conserva (doblaje libre).
+        const keepFree = this.room.clip && this.room.clip.source === 'youtube';
+        const clip = keepFree
+          ? this.room.clip
+          : m.clipId
+            ? findClip(m.clipId)
+            : pickClip(allClips(), n);
         if (!clip) {
           this.reply(ctx, { t: 'error', code: 'no-clip' });
           return;
         }
         const order = shuffle(this.room.players.map((_, i) => i));
+        const nRoles = (clip.roles || []).length;
         order.forEach((pi, k) => {
           const p = this.room.players[pi];
-          p.roleIndex = k % clip.roles.length;
-          p.shared = k >= clip.roles.length;
+          // Sin roles (tráilers → doblaje libre): roleIndex null = modo libre.
+          p.roleIndex = nRoles ? k % nRoles : null;
+          p.shared = nRoles ? k >= nRoles : false;
           p.uploaded = false;
           p.recStartClipTime = 0;
         });

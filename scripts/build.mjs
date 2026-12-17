@@ -23,6 +23,9 @@ await build({
 
 cpSync(path.join(root, 'src/client/index.html'), path.join(dist, 'index.html'));
 cpSync(path.join(root, 'src/client/styles.css'), path.join(dist, 'styles.css'));
+for (const f of ['manifest.webmanifest', 'sw.js', 'icon-512.png']) {
+  cpSync(path.join(root, 'src/client', f), path.join(dist, f));
+}
 
 // Medios que interesan en producción (no los bloques de TTS sueltos)
 for (const dir of ['clips', 'backdrops']) {

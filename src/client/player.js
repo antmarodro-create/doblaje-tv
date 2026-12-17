@@ -199,8 +199,9 @@ export function mountPlayer(root) {
   }
 
   function renderScript() {
-    const role = myRole();
     const clip = state.clip;
+    if (clip && (clip.free || clip.source === 'youtube')) return renderFreeScript();
+    const role = myRole();
     if (!role || !clip) {
       shell.innerHTML = `<div class="wait-card card"><div class="spinner"></div><h2>Repartiendo personajes…</h2></div>`;
       return;
@@ -232,15 +233,36 @@ export function mountPlayer(root) {
       </div>`;
   }
 
+  function renderFreeScript() {
+    shell.innerHTML = `
+      <div class="script-card card free" style="--c:#4cc9f0">
+        <div class="char-head">
+          <span class="char-avatar">🎙</span>
+          <div>
+            <span class="muted">Modo</span>
+            <h1>Doblaje libre</h1>
+            <p class="muted">${esc(state.clip.title)}</p>
+          </div>
+        </div>
+        <div class="mic-badge ok">🎙 Micrófono listo</div>
+        <p class="hint">No hay guión: durante el clip dobla <b>cuando quieras</b>, en solapamiento con los demás. En la TV sonará la música de fondo y la voz guía a bajo volumen.</p>
+        <ul class="chips center">
+          ${state.players.map((p) => `<li class="chip on">${esc(p.name)}</li>`).join('')}
+        </ul>
+        <p class="hint">📱 Mantén la pantalla encendida. Cuando empiece verás el cartel de grabación.</p>
+      </div>`;
+  }
+
   function renderPlaying() {
     if (!renderPlaying._built) {
       renderPlaying._built = true;
+      const free = !!(state.clip && (state.clip.free || state.clip.source === 'youtube'));
       shell.innerHTML = `
-        <div class="play-card">
+        <div class="play-card${free ? ' free' : ''}">
           <div class="p-top"><span class="rec-badge"><span class="rec-dot"></span> GRABANDO</span><span id="p-time" class="np-time">0:00</span></div>
           <div class="countdown hidden" id="p-count">3</div>
-          <div class="turn-banner hidden" id="p-banner">¡TE TOCA DOBLAR!</div>
-          <div class="current-line" id="p-line">Prepárate…</div>
+          <div class="turn-banner ${free ? '' : 'hidden'}" id="p-banner">${free ? '¡DOBLA CUANDO QUIERAS!' : '¡TE TOCA DOBLAR!'}</div>
+          <div class="current-line" id="p-line">${free ? 'Dobla encima de la música…' : 'Prepárate…'}</div>
           <div class="who" id="p-who"></div>
           <div class="np-progress"><div class="np-bar" id="p-bar" style="width:0%"></div></div>
           <div class="mic-badge rec">🎙 Grabando tu voz</div>
@@ -407,6 +429,7 @@ export function mountPlayer(root) {
       if (!state || state.phase !== 'playing') return;
       const ct = clipTime();
       const dur = state.clip?.durationSec || 0;
+      const free = !!(state.clip && (state.clip.free || state.clip.source === 'youtube'));
 
       const count = qs('#p-count');
       if (count) {
@@ -422,6 +445,12 @@ export function mountPlayer(root) {
       if (time) time.textContent = fmtTime(Math.max(0, ct));
       const bar = qs('#p-bar');
       if (bar && dur) bar.style.width = `${Math.min(100, Math.max(0, (ct / dur) * 100)) * 100 / 100}%`;
+
+      if (free) {
+        const banner = qs('#p-banner');
+        if (banner) banner.classList.remove('hidden');
+        return;
+      }
 
       const role = myRole();
       const lines = role?.lines || [];

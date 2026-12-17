@@ -1,4 +1,5 @@
 import { MOVIES } from './catalog-data.js';
+import { TRAILERS } from './trailer-data.js';
 
 export function allClips() {
   return MOVIES.flatMap((m) =>
@@ -29,8 +30,7 @@ export function pickClip(clips, n) {
 
 export async function getCatalog(env) {
   const out = { movies: MOVIES, tmdb: null, tmdbError: null };
-  // Catálogo extenso vía TMDB (opcional): metadatos legales de pelis reales.
-  // Los clips reproducibles siguen siendo solo los vuestros (o los demo).
+  // Catálogo general vía TMDB (opcional): metadatos legales de pelis reales.
   if (env.TMDB_API_KEY) {
     try {
       const url = `https://api.themoviedb.org/3/movie/popular?api_key=${env.TMDB_API_KEY}&language=es-ES&page=1`;
@@ -54,4 +54,67 @@ export async function getCatalog(env) {
     }
   }
   return out;
+}
+
+// Catálogo de tráilers para YouTube: curado + tráilers en español de TMDB.
+// Embed oficial de YouTube (Ifame API); jamás se descarga el vídeo.
+export async function getTrailers(env) {
+  const curated = TRAILERS.map((t) => ({ ...t, source: 'youtube', lang: t.castellano ? 'es-ES' : 'es' }));
+  let live = [];
+  let liveError = null;
+  if (env.TMDB_API_KEY) {
+    try {
+      const cache = (globalThis.__trailerCache ||= { at: 0, data: null });
+      if (!cache.data || Date.now() - cache.at > 5 * 60 * 1000) {
+        const out = [];
+        for (const page of [1, 2]) {
+          const r = await fetch(
+            `https://api.themoviedb.org/3/movie/popular?api_key=${env.TMDB_API_KEY}&language=es-ES&page=${page}`
+          );
+          const j = await r.json();
+          for (const m of (j.results || []).slice(0, 10)) {
+            try {
+              const vr = await fetch(
+                `https://api.themoviedb.org/3/movie/${m.id}/videos?api_key=${env.TMDB_API_KEY}&language=es-ES`
+              );
+              const vj = await vr.json();
+              const t = (vj.results || []).find(
+                (x) =>
+                  x.site === 'YouTube' &&
+                  (x.type === 'Trailer' || x.type === 'Teaser') &&
+                  (x.iso_639_1 === 'es' || x.iso_639_1 === 'es-ES') &&
+                  x.key
+              );
+              if (t) {
+                out.push({
+                  id: `tmdb-${m.id}-${t.key}`,
+                  youtubeId: t.key,
+                  title: `${m.title} — tráiler`,
+                  movieTitle: m.title,
+                  year: (m.release_date || '').slice(0, 4),
+                  genre: '',
+                  poster: m.poster_path ? `https://image.tmdb.org/t/p/w342${m.poster_path}` : null,
+                  castellano: t.iso_639_1 === 'es-ES' || t.iso_639_1 === 'es',
+                  lang: t.iso_639_1 || 'es'
+                });
+              }
+            } catch {}
+          }
+          if (out.length >= 14) break;
+        }
+        cache.data = out;
+        cache.at = Date.now();
+      }
+      live = cache.data;
+    } catch (e) {
+      liveError = String(e);
+    }
+  }
+  const seen = new Set();
+  const all = [...curated, ...live].filter((t) => {
+    if (seen.has(t.youtubeId)) return false;
+    seen.add(t.youtubeId);
+    return true;
+  });
+  return { trailers: all, curatedOnly: !env.TMDB_API_KEY, liveError };
 }

@@ -5,3 +5,11 @@ dist/
 qa/
 *.log
 .DS_Store
+
+# Android / Gradle
+android/.gradle/
+android/app/build/
+android/build/
+local.properties
+*.apk
+!DoblajeTV-firetv.apk

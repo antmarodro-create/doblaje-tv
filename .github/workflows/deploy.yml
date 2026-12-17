@@ -20,3 +20,27 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  # APK nativo para Fire TV / Android TV (wrapper WebView + leanback).
+  # Se publica como artefacto de la ejecución (Actions → Artifacts).
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Instalar SDK (platform 34)
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - name: Compilar APK (Gradle 8.9)
+        run: |
+          curl -sL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /opt
+          /opt/gradle-8.9/bin/gradle -p android assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dobllaje-tv-firetv-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

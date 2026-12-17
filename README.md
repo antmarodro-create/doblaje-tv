@@ -1,122 +1,138 @@
-# 🎬 Doblaje TV
+# 🎬 Doblaje TV — karaoke de doblaje para la tele
 
-**Karaoke de doblaje para Fire TV**: la TV muestra la escena *sin audio*, cada jugador dobla desde su móvil (el móvil es el micrófono), y al terminar la app mezcla todas las voces y muestra el doblaje final en la pantalla.
+La TV pone la escena; **tus móviles ponen las voces**. Un juego de fiesta para la tele:
+se ve un fragmento de película con el **audio original en español de España**, los jugadores
+se unen con un QR desde sus móviles, reciben un personaje y su guion, **graban su voz**
+y el resultado se mezcla y se proyecta en la tele.
 
-- 📺 **TV**: web app en el navegador de la Fire TV (Silk) → sin instalar nada, 0 €.
-- 📱 **Móvil**: se une escaneando un QR, recibe personaje + guión, ve un cartel **"¡TE TOCA DOBLAR!"** y graba su voz.
-- ☁️ **Grabación automática**: al acabar el clip cada móvil sube su pista sola; la TV las mezcla y las guarda.
-- 🇪🇸 **Español de España obligatorio**: el catálogo demo solo contiene voces en castellano de España; tú añades tus clips legales con doblaje de España.
-
----
-
-## Arquitectura
-
-```
-┌─────────────┐   WebSocket (reloj maestro)   ┌──────────────────────────┐
-│  TV (Silk)  │ ────────────────────────────▶ │ Cloudflare Worker (Hono) │
-│  vídeo+QR   │ ◀──── estado, tiempo, fases ─ │  /api/*  +  assets (SPA) │
-└─────────────┘                               └────────────┬─────────────┘
-      ▲                                                    │
-      │  vídeo mudo + mezcla final                         ├─ Durable Object «SessionRoom»
-      │                                                    │   (sala, jugadores, fases, reloj)
-┌─────┴───────┐  WebSocket + subida de pista (R2)          │
-│  Móvil N    │ ─────────────────────────────────────────▶ └─ R2 «dubtv-recordings»
-│  guión+micro│                                            pistas de voz + vídeo exportado
-└─────────────┘
-```
-
-**Flujo**: `lobby (QR)` → `preview` (voz original es-ES, bucle libre) → `scripts` (reparto de personajes a los móviles) → `playing` (vídeo mudo + grabación en cada móvil) → `collecting` (subida automática) → `final` (mezcla en la TV + exportación).
-
-La sincronización usa la TV como reloj: emite `clipTime` cada 250 ms y cada móvil calcula su desfase. Cada pista guarda en qué segundo del clip empezó a grabar, de modo que la mezcla final es muestra-precisa sin necesidad de FFmpeg en el servidor.
+**Gratis de punta a punta**: Cloudflare Workers (hobby) + YouTube (embeds oficiales) + R2.
 
 ---
 
-## Arranque local
+## 🕹️ Cómo se juega
+
+1. **La TV** abre `/tv` (navegador Silk del Fire TV o cualquier navegador) y muestra un QR.
+2. **Los móviles** escanean el QR → escriben su nombre → entran a la sala.
+3. La TV **elige la escena según el nº de jugadores** (o el anfitrión la elige del catálogo).
+4. **Preview**: la escena se ve con el audio original (es-ES) — se puede repetir las veces que quiera.
+5. **Reparto**: cada móvil recibe un personaje y sus líneas, con el turno resaltado.
+6. **¡Grabando!**: la TV pone la escena **sin diálogo original** y cada móvil graba su voz.
+   Al terminar el clip, **cada móvil sube su pista automáticamente**.
+7. **Resultado**: la TV mezcla todas las voces sobre la escena y la proyecta.
+8. La sesión queda guardada: se puede volver a ver en `/watch?c=XXXX`.
+
+### 🎬 Modo tráiler (doblaje libre)
+
+Además de las escenas con guion, el catálogo incluye **tráilers de YouTube** (embeds
+oficiales, sin descargas): cada jugador elige tráiler en la TV y **dobla cuando quiera**,
+sin turnos ni guion — todos a la vez, como un karaoke de verdad.
+
+### 🎵 Regla de audio (importante)
+
+- **Escenas locales**: solo se cancela el **diálogo** original (cancelación de canal central
+  en tiempo real con WebAudio). **La música y el ambiente se conservan**.
+- **Tráilers de YouTube**: el iframe no permite separar pistas (CORS), así que la voz guía
+  suena al **25 % por defecto** — se oye música y ambiente mientras se dobla — con un
+  **regulador «Música de fondo»** en la TV para subirlo/bajarlo en directo (0–100 %).
+
+---
+
+## 📦 Catálogo
+
+- **Escenas con guion** (propias): fragmentos cortos con TTS en castellano de España,
+  reparto aleatorio y guiones sincronizados. Se regeneran con `npm run assemble`.
+- **Tráilers de YouTube**: curados en `src/worker/trailer-data.js` (verificados con oEmbed)
+  + catálogo dinámico vía **TMDB** (`TMDB_API_KEY`, `language=es-ES`) con los tráilers
+  oficiales de los estrenos. Cache de 5 min. Sin clave, funciona con los curados.
+- **Nada de scraping** de plataformas de streaming: solo embeds oficiales y contenido propio.
+
+---
+
+## 📱 Instalable (PWA) y app para Fire TV
+
+- **PWA**: manifiesto + service worker + icono → en el navegador de la tele y en los
+  móviles se puede «Añadir a pantalla de inicio» y arranca sin pantalla de direcciones.
+- **APK para Fire TV / Android TV** (`android/`): contenedor nativo con **leanback**
+  (aparece en «Apps» del Fire TV), WebView a pantalla completa, reproducción sin gesto,
+  pantalla siempre encendida y banner de TV.
 
 ```bash
-npm install
-npm run build      # esbuild + copia de estáticos
-npm run preview    # wrangler dev en http://localhost:8787
+# Compilar el APK (JDK 17/21 + Android SDK)
+gradle -p android assembleDebug
+# → android/app/build/outputs/apk/debug/app-debug.apk
+# Instalar en el Fire TV (ADB en la misma red):
+adb connect FIRETV_IP:5555
+adb install -r DoblajeTV-firetv.apk
 ```
 
-- TV: `http://localhost:8787/tv`
-- Móvil: `http://localhost:8787/join?c=CODE` (o escanea el QR)
-- Resultado: `http://localhost:8787/watch?c=CODE`
-
-Tests (con el servidor levantado):
+La URL inicial es un recurso editable: `android/app/src/main/res/values/strings.xml`
+(`home_url`). También arranca con cualquier URL:
 
 ```bash
-npm run smoke   # API + WebSocket + subidas, end-to-end
-npm run qa      # recorrido visual real con Playwright (capturas en qa/)
-QA_TRANSPORT=http npm run qa   # idéntico pero forzando el respaldo HTTP
+adb shell am start -a android.intent.action.VIEW -d "https://TU-DOMINIO/tv"
 ```
 
-> **Doble transporte**: la app usa WebSocket como vía principal y, si el
-> entorno no admite upgrades (proxies corporativos, etc.), conmuta sola a un
-> long-poll HTTP. Fuerza el respaldo con `?transport=http` en la URL.
+En GitHub Actions, el workflow **Deploy** además compila el APK en cada push
+(job `build-apk`) y lo publica como artefacto (Actions → Artifacts).
 
 ---
 
-## Despliegue gratis (recomendado: Cloudflare)
+## 🛠️ Desarrollo
 
-1. Cuenta gratis en [Cloudflare Workers](https://workers.cloudflare.com).
-2. `npx wrangler login`
-3. Crea el bucket de grabaciones: `npx wrangler r2 bucket create dubtv-recordings`
-4. Publica: `npm run deploy`
-5. (Opcional) TMDB para catálogo general: `npx wrangler secret put TMDB_API_KEY`
+```bash
+npm ci
+npm run build     # esbuild → dist/
+npm run dev       # wrangler dev en :8787 (SOLO local: es para pruebas en local)
+BASE=http://127.0.0.1:8787 node scripts/smoke.mjs   # API + WS
+BASE=http://127.0.0.1:8787 node scripts/qa.mjs      # QA visual E2E (Playwright)
+QA_TRANSPORT=http BASE=http://127.0.0.1:8787 node scripts/qa.mjs   # sin WebSocket
+```
 
-### Despliegue automático desde GitHub
+Capturas del flujo completo en `qa/` (lobby, catálogo, tráilers, guion, grabación, mezcla).
 
-El repo incluye `.github/workflows/deploy.yml`. Configura dos secretos en el repo:
-`CLOUDFLARE_API_TOKEN` (permisos: Account Workers Scripts Edit + R2 Edit) y `CLOUDFLARE_ACCOUNT_ID`. Cada push a `main` despliega solo.
+### Variables
 
-### ¿Por qué no Netlify para esto?
-
-Netlify va muy bien para la web estática, pero la parte en tiempo real (WebSockets + estado de sala) y las grabaciones necesitan un backend con persistencia. En Cloudflare todo vive en el mismo sitio y el plan gratis da:
-
-| Recurso | Gratis incluido |
+| Variable | Uso |
 |---|---|
-| Workers (API + realtime) | 100.000 peticiones/día |
-| Durable Objects (salas) | 5 millones de mensajes/mes |
-| R2 (grabaciones) | 10 GB almacenamiento, sin egress |
-| Pages/Assets (la web) | ilimitado |
+| `TMDB_API_KEY` | Catálogo dinámico de tráilers es-ES (opcional) |
+| `RECORDINGS_BUCKET` | Bucket R2 de grabaciones (ya en wrangler.jsonc) |
 
-Si aun así prefieres GitHub + Netlify: el frontend en Netlify y el worker en Cloudflare apuntando a tu dominio, o Supabase (Postgres + Realtime) como alternativa.
+### Estructura
+
+```
+src/worker/     DO + endpoints (sessions, catalog, trailers, upload, mix, watch)
+src/client/     tv (anfitrión), player (móvil), landing, watch, mixer,
+                audio (VocalChain), youtube (embed IFrame API)
+media/          clips mp4 + guiones + voces TTS (es-ES)
+android/        proyecto APK (leanback) para Fire TV
+scripts/        build, assemble (media), smoke, qa
+```
 
 ---
 
-## Añadir escenas (contenido legal ⚖️)
+## ☁️ Hosting gratuito (recomendado)
 
-**Regla de oro**: solo sube contenido que tengas derecho a usar (tuyos, licenciados, Creative Commons, dominio público, clips promocionales oficiales…). La app no extrae vídeo de plataformas de streaming.
+**Cloudflare Pages + Workers + R2** (tier hobby, gratis): Workers ejecuta el juego
+(WebSocket + Durable Objects + R2 para grabaciones), Pages sirve nada — todo va por el
+mismo Worker. Despliegue en dos comandos:
 
-1. Coloca el clip con **doblaje en español de España** en `media/clips/tu-escena.mp4` (p. ej. transcrito de tu propia colección con `ffmpeg`).
-2. Declara la escena en el catálogo: copia una entrada en `src/worker/catalog-data.js` con sus `roles` y `lines` (`t` = segundo de inicio, `d` = duración, `text` = texto que dobla cada personaje).
-3. Opcional: regenera el catálogo desde `media/scenes.json` con `npm run assemble` (así se miden solos los tiempos de las líneas).
+```bash
+npx wrangler secret put TMDB_API_KEY   # opcional
+npm run deploy
+```
 
-El picker automático elige la escena cuyo reparto (`minPlayers..maxPlayers`) encaja con el número de jugadores conectados.
+El workflow `.github/workflows/deploy.yml` despliega en cada push a `main`
+(necesita los secretos `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID`) y compila
+el APK de Fire TV.
+
+**Alternativas**: Cloudflare Workers solo (si no usas R2), un VPS con Node, o
+Fly.io/Railway (con WebSockets nativas). GitHub Pages y Netlify **no** sirven para
+la parte en vivo (sin WebSockets/Durable Objects); Netlify sí para la landing estática.
 
 ---
 
-## Estructura
+## ⚖️ Aviso legal
 
-```
-src/worker/        API + Durable Object de sala (Hono)
-  index.js         rutas /api/*, subidas a R2, assets
-  session-do.js    estado de partida, fases, reloj, WebSockets
-  catalog.js       catálogo + TMDB opcional + pickClip
-  catalog-data.js  (generado) escenas y guiones
-src/client/        SPA (vanilla JS, sin framework)
-  tv.js            vista de TV (catálogo, preview, karaoke, resultado)
-  player.js        vista móvil (guión, cartel de turno, grabación)
-  mixer.js         mezcla final + exportación del vídeo
-  watch.js         visionado posterior /watch?c=CODE
-media/             clips, fondos y bloques de voz del demo
-scripts/           build, ensamblaje de escenas, smoke test
-```
-
-## Ideas de futuro
-
-- Puntuación por sincronía (la TV ya conoce los tiempos de línea).
-- Voz de personaje con efectos (pitch/robot) al reproducir el resultado.
-- Modo torneo: varias escenas seguidas y marcador.
-- Visionado público de los mejores doblajes (enlace `/watch`).
+Los tráilers de YouTube se reproducen mediante **embeds oficiales** (sin descargas ni
+reuploads). Las escenas con guion son contenido propio generado con TTS. No se hace
+scraping ni enlaza contenido de plataformas de pago.

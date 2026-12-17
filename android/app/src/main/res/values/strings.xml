@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Doblaje TV</string>
+    <!-- Cambia esta URL por tu dominio desplegado (Cloudflare Pages/Workers). -->
+    <string name="home_url">https://doblaje-tv.pages.dev/tv</string>
+</resources>

@@ -6,6 +6,11 @@ import { mountWatch } from './watch.js';
 
 installNav();
 
+// PWA: registrar service worker (Fire TV Silk, móviles, escritorio).
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+
 const root = document.getElementById('app');
 const path = location.pathname;
 

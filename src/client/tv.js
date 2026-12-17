@@ -2,6 +2,8 @@ import QRCode from 'qrcode';
 import { connect } from './conn.js';
 import { qs, esc, toast, fmtTime, pushBack, getJSON } from './ui.js';
 import { FinalPlayer, loadTracks, downloadBlob } from './mixer.js';
+import { YTPlayer } from './youtube.js';
+import { VocalChain } from './audio.js';
 
 // Pantalla principal (Fire TV / navegador de la TV). Es el reloj maestro.
 export function mountTV(root) {
@@ -9,6 +11,7 @@ export function mountTV(root) {
   let conn = null;
   let state = null;
   let catalog = null;
+  let trailers = null;
   let overlayOpen = false;
   let finalPlayer = null;
   let scheduledStart = null;
@@ -17,6 +20,16 @@ export function mountTV(root) {
   let lastSig = '';
   let lastFocusId = null;
   let exporting = false;
+
+  // Reproductor YouTube (tráilers) y cadena de audio para clips locales
+  let yt = null;
+  let ytClipId = null;
+  let ytFailed = false;
+  let ytLastPhase = null;
+  let ytScheduled = null;
+  let ytLoop = true;
+  let vocal = null;
+  let bedVol = 100; // % de música de fondo durante la grabación
 
   root.innerHTML = `
     <div class="tv-root">
@@ -43,17 +56,24 @@ export function mountTV(root) {
   const overlay = qs('#tv-overlay');
   const playGuard = qs('#tv-play-guard');
 
-  // Fin del clip → subida automática de pistas en los móviles.
+  const isYT = () => state?.clip?.source === 'youtube';
+
+  // Cadena de audio: conserva música/ambiente y cancela el diálogo (kanal central)
+  try {
+    vocal = new VocalChain(video);
+  } catch {
+    vocal = null;
+  }
+  // Reanudar el AudioContext en el primer gesto del usuario
+  const resumeAudio = () => vocal && vocal.resume();
+  document.addEventListener('click', resumeAudio, { passive: true });
+  document.addEventListener('keydown', resumeAudio, { passive: true });
+
+  // Fin del clip (vídeo local) → subida automática de pistas en los móviles.
   video.addEventListener('ended', () => {
     if (state && state.phase === 'playing' && !endedSent && conn) {
       endedSent = true;
       conn.send({ t: 'record-end' });
-    }
-  });
-  video.addEventListener('error', () => {
-    if (state && state.phase === 'playing' && video.error && video.error.code === 4 && conn && !endedSent) {
-      // sin fuente: no bloqueamos la partida
-      console.warn('vídeo sin fuente', video.error);
     }
   });
 
@@ -109,7 +129,7 @@ export function mountTV(root) {
       if (!['preview', 'scripts', 'playing'].includes(state.phase)) return;
       conn.send({
         t: 'time',
-        clipTime: video.src ? video.currentTime : null,
+        clipTime: currentClipTime(),
         tvNow: Date.now()
       });
     }, 250);
@@ -120,6 +140,11 @@ export function mountTV(root) {
     }, 120);
 
     render(true);
+  }
+
+  function currentClipTime() {
+    if (isYT()) return yt ? yt.getCurrentTime() : null;
+    return video.src ? video.currentTime : null;
   }
 
   function playersByRole() {
@@ -135,7 +160,7 @@ export function mountTV(root) {
 
   function currentLine(ct) {
     const clip = state?.clip;
-    if (!clip) return null;
+    if (!clip || !clip.roles?.length) return null;
     for (const role of clip.roles) {
       for (const l of role.lines || []) {
         if (ct >= l.t && ct < l.t + l.d) return { ...l, role };
@@ -144,21 +169,113 @@ export function mountTV(root) {
     return null;
   }
 
-  function ensureVideo() {
+  // ---------------- VÍDEO / YOUTUBE ----------------
+  function destroyYT() {
+    if (yt) {
+      try {
+        yt.destroy();
+      } catch {}
+      yt = null;
+    }
+    ytClipId = null;
+    ytLastPhase = null;
+    ytScheduled = null;
+    const h = qs('#yt-holder');
+    if (h) h.remove();
+  }
+
+  async function mountYT(clip) {
+    const screen = qs('#tv-screen');
+    let holder = qs('#yt-holder');
+    if (!holder) {
+      holder = document.createElement('div');
+      holder.id = 'yt-holder';
+      holder.className = 'yt-holder';
+      screen.insertBefore(holder, hud);
+    }
+    holder.innerHTML = `<div id="yt-node"></div>`;
+    yt = new YTPlayer('yt-node', clip.youtubeId);
+    try {
+      await yt.load();
+      ytFailed = false;
+      yt.onEnded = () => {
+        if (!state) return;
+        if (['preview', 'scripts'].includes(state.phase) && ytLoop) {
+          yt.seekTo(0);
+          yt.play();
+        } else if (state.phase === 'playing' && !endedSent && conn) {
+          endedSent = true;
+          conn.send({ t: 'record-end' });
+        }
+      };
+      yt.onError = () => {
+        toast('YouTube rechazó este vídeo (puede estar bloqueado para embeber)', 'err');
+      };
+    } catch (e) {
+      console.warn('YouTube no disponible', e);
+      ytFailed = true;
+      holder.innerHTML = `<div class="hud-placeholder">
+        <span class="ph-icon">📺</span>
+        <b>YouTube no está disponible aquí</b>
+        <span class="muted">La vista previa de Arena bloquea iframes externos.<br/>En tu dominio desplegado (Cloudflare) los trailers se reproducen con normalidad.</span>
+      </div>`;
+    }
+  }
+
+  function ensureMedia() {
     const clip = state?.clip;
     if (!clip) {
       video.removeAttribute('src');
       video.load();
+      video.style.display = '';
+      destroyYT();
       return;
     }
+    if (clip.source === 'youtube') {
+      video.pause();
+      video.removeAttribute('src');
+      video.style.display = 'none';
+      if (ytClipId !== clip.youtubeId) {
+        destroyYT();
+        ytClipId = clip.youtubeId;
+        mountYT(clip);
+      }
+      return;
+    }
+    // Clip local (mp4 con voz original)
+    video.style.display = '';
+    destroyYT();
     if (video.dataset.clipId !== clip.id) {
       video.dataset.clipId = clip.id;
       video.src = clip.video;
       video.loop = ['preview', 'scripts'].includes(state.phase);
-      video.muted = state.phase === 'playing' || state.phase === 'final';
-      video.load();
       endedSent = false;
       scheduledStart = null;
+      if (vocal && vocal.ready) video.muted = false;
+      else video.muted = ['playing', 'final'].includes(state.phase);
+      video.load();
+    }
+  }
+
+  function applyAudioMode() {
+    const phase = state?.phase;
+    if (!vocal || !vocal.ready || isYT()) return;
+    if (['preview', 'scripts'].includes(phase)) {
+      vocal.setMode('bypass', { resume: true });
+      vocal.setLevel(1);
+      video.muted = false;
+      if (video.paused && scheduledStart == null) video.play().catch(() => {});
+    } else if (phase === 'playing') {
+      vocal.setMode('karaoke', { resume: true });
+      vocal.setLevel(bedVol / 100);
+      video.muted = false;
+    } else if (phase === 'final') {
+      vocal.setMode('karaoke', { resume: true });
+      vocal.setLevel(bedVol / 100);
+      video.muted = false;
+    } else if (vocal) {
+      // lobby / collecting
+      if (!video.paused) video.pause();
     }
   }
 
@@ -178,7 +295,7 @@ export function mountTV(root) {
     const el = qs('#tv-online');
     if (el) el.textContent = `· ${online} jugador${online === 1 ? '' : 'es'} en línea`;
 
-    ensureVideo();
+    ensureMedia();
 
     if (changed) {
       lastFocusId = document.activeElement?.id || null;
@@ -196,37 +313,65 @@ export function mountTV(root) {
   function onPhaseLogic() {
     const phase = state.phase;
 
-    // Reprogramar inicio de grabación
-    if (phase === 'playing' && state.clipStart) {
-      if (scheduledStart !== state.clipStart) {
-        scheduledStart = state.clipStart;
-        endedSent = false;
-        video.loop = false;
-        video.muted = true;
-        video.pause();
-        video.currentTime = 0;
-        const delay = Math.max(0, state.clipStart - Date.now());
-        video.play().catch(() => {
-          /* se lanzará al llegar el contador a cero */
-        });
-        if (delay > 0) {
-          video.pause();
-          setTimeout(() => {
-            if (state?.phase === 'playing') video.play().catch(() => showPlayGuard());
-          }, delay);
+    if (isYT()) {
+      // ---- control por fases del reproductor de YouTube ----
+      if (yt && !ytFailed && ytLastPhase !== phase) {
+        ytLastPhase = phase;
+        if (phase === 'preview' || phase === 'scripts') {
+          yt.setVolume(100);
+          yt.seekTo(0);
+          yt.play();
+        } else if (phase === 'collecting' || phase === 'lobby') {
+          yt.pause();
         }
       }
-      if (video.ended && !endedSent) {
-        endedSent = true;
-        conn.send({ t: 'record-end' });
+      if (phase === 'playing' && state.clipStart && ytScheduled !== state.clipStart && yt && !ytFailed) {
+        ytScheduled = state.clipStart;
+        endedSent = false;
+        yt.pause();
+        yt.seekTo(0);
+        const delay = Math.max(0, state.clipStart - Date.now());
+        setTimeout(() => {
+          if (state?.phase === 'playing' && yt) {
+            yt.setVolume(bedVol);
+            yt.play();
+          }
+        }, delay);
+      }
+      if (phase !== 'playing') ytScheduled = null;
+    } else {
+      // ---- clips locales ----
+      if (phase === 'playing' && state.clipStart) {
+        if (scheduledStart !== state.clipStart) {
+          scheduledStart = state.clipStart;
+          endedSent = false;
+          video.loop = false;
+          video.pause();
+          video.currentTime = 0;
+          const delay = Math.max(0, state.clipStart - Date.now());
+          if (delay > 0) {
+            setTimeout(() => {
+              if (state?.phase === 'playing') video.play().catch(() => showPlayGuard());
+            }, delay);
+          } else {
+            video.play().catch(() => showPlayGuard());
+          }
+        }
+        if (video.ended && !endedSent) {
+          endedSent = true;
+          conn.send({ t: 'record-end' });
+        }
+      }
+      if (phase === 'preview' || phase === 'scripts') {
+        video.loop = true;
+        if (video.paused && scheduledStart == null) video.play().catch(() => {});
+      }
+      if (phase === 'lobby' || phase === 'collecting') {
+        if (!video.paused) video.pause();
       }
     }
 
-    // Fin del clip detectado por evento
-    if (phase === 'playing' && video.ended && !endedSent) {
-      endedSent = true;
-      conn.send({ t: 'record-end' });
-    }
+    applyAudioMode();
 
     // Auto-avanza a resultado cuando todos han subido su pista
     if (phase === 'collecting') {
@@ -245,18 +390,11 @@ export function mountTV(root) {
       finalPlayer.stop();
       finalPlayer = null;
       playGuard.classList.add('hidden');
+      if (vocal && !isYT()) vocal.setMode('bypass', { resume: true });
     }
 
     if (phase === 'final' && !finalPlayer && state.clip) {
       initFinal();
-    }
-
-    if (phase === 'preview' || phase === 'scripts') {
-      video.loop = true;
-      if (video.paused && scheduledStart == null) video.play().catch(() => {});
-    }
-    if (phase === 'lobby' || phase === 'collecting') {
-      if (!video.paused) video.pause();
     }
   }
 
@@ -266,7 +404,9 @@ export function mountTV(root) {
     b.onclick = async () => {
       playGuard.classList.add('hidden');
       if (finalPlayer) await finalPlayer.play().catch(() => {});
+      else if (isYT()) yt && yt.play();
       else video.play().catch(() => {});
+      vocal && vocal.resume();
     };
     b.focus();
   }
@@ -275,26 +415,15 @@ export function mountTV(root) {
     try {
       const { clip, tracks } = await loadTracks(code);
       if (!tracks.length) throw new Error('sin pistas');
+      if (isYT()) return await initFinalYT(clip || state.clip, tracks);
       finalPlayer = new FinalPlayer({
         video,
         clip: clip || state.clip,
         tracks,
-        onCaption: (cap) => {
-          const c = qs('#hud-caption');
-          if (!c) return;
-          if (cap) {
-            c.innerHTML = `<span class="cap-name" style="color:${esc(cap.color)}">${esc(cap.name)}</span><span class="cap-text">${esc(cap.text)}</span>`;
-            c.classList.remove('hidden');
-          } else {
-            c.classList.add('hidden');
-          }
-        },
-        onTick: (ct, dur) => {
-          const bar = qs('#hud-bar');
-          const time = qs('#hud-time');
-          if (bar && dur) bar.style.width = `${Math.min(100, (ct / dur) * 100)}%`;
-          if (time) time.textContent = `${fmtTime(ct)} / ${fmtTime(dur || 0)}`;
-        }
+        vocal,
+        bedLevel: bedVol / 100,
+        onCaption: setCaption,
+        onTick: setFinalTick
       });
       await finalPlayer.play().catch(() => showPlayGuard());
     } catch (e) {
@@ -303,11 +432,142 @@ export function mountTV(root) {
     }
   }
 
+  // Resultado con tráiler de YouTube: vídeos de los jugadores sobre el bed del trailer.
+  async function initFinalYT(clip, tracks) {
+    if (ytFailed || !yt) {
+      // intenta montarlo ya
+      await mountYT(clip);
+    }
+    if (ytFailed) throw new Error('YouTube no disponible');
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC();
+    const dest = ctx.createMediaStreamDestination();
+    const buffers = await Promise.all(
+      tracks.map(async (t) => {
+        const ab = await fetch(t.url).then((r) => r.arrayBuffer());
+        return await ctx.decodeAudioData(ab);
+      })
+    );
+    const playersByRole = new Map();
+    for (const t of tracks) {
+      if (t.roleIndex == null) continue;
+      const arr = playersByRole.get(t.roleIndex) || [];
+      arr.push(t.name);
+      playersByRole.set(t.roleIndex, arr);
+    }
+    let sources = [];
+    const startAll = () => {
+      sources.forEach((s) => {
+        try {
+          s.stop();
+        } catch {}
+      });
+      sources = [];
+      const t0 = ctx.currentTime + 0.1;
+      tracks.forEach((t, i) => {
+        const buf = buffers[i];
+        if (!buf) return;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const g = ctx.createGain();
+        src.connect(g);
+        g.connect(ctx.destination);
+        g.connect(dest);
+        const off = Number(t.recStartClipTime) || 0;
+        try {
+          if (off >= 0) src.start(t0, Math.min(off, Math.max(0, buf.duration - 0.05)));
+          else src.start(t0 - off, 0);
+        } catch {}
+        sources.push(src);
+      });
+    };
+    finalPlayer = {
+      isYTBed: true,
+      async play() {
+        if (ctx.state === 'suspended') await ctx.resume();
+        yt.setVolume(Math.max(1, Math.round(bedVol * 0.6)));
+        yt.seekTo(0);
+        yt.play();
+        startAll();
+        startClock();
+      },
+      pause() {
+        yt.pause();
+        try {
+          ctx.suspend();
+        } catch {}
+      },
+      async resume() {
+        if (ctx.state === 'suspended') await ctx.resume();
+        yt.play();
+      },
+      stop() {
+        stopClock();
+        sources.forEach((s) => {
+          try {
+            s.stop();
+          } catch {}
+        });
+        try {
+          yt.pause();
+        } catch {}
+        try {
+          ctx.close();
+        } catch {}
+      },
+      async exportOnce() {
+        throw new Error('export-yt');
+      }
+    };
+    let clock = null;
+    const startClock = () => {
+      stopClock();
+      clock = setInterval(() => {
+        const ct = yt.getCurrentTime();
+        const dur = yt.getDuration() || clip.durationSec || 0;
+        setFinalTick(ct, dur);
+        let active = null;
+        for (const r of clip.roles || []) {
+          for (const l of r.lines || []) {
+            if (ct >= l.t && ct < l.t + l.d) active = { ...l, r };
+          }
+        }
+        setCaption(
+          active
+            ? {
+                text: active.text,
+                name: (playersByRole.get(clip.roles.indexOf(active.r)) || [active.r.name]).join(' + '),
+                color: active.r.color
+              }
+            : null
+        );
+      }, 120);
+    };
+    const stopClock = () => clock && clearInterval(clock);
+    await finalPlayer.play().catch(() => showPlayGuard());
+  }
+
+  function setCaption(cap) {
+    const c = qs('#hud-caption');
+    if (!c) return;
+    if (cap) {
+      c.innerHTML = `<span class="cap-name" style="color:${esc(cap.color)}">${esc(cap.name)}</span><span class="cap-text">${esc(cap.text)}</span>`;
+      c.classList.remove('hidden');
+    } else {
+      c.classList.add('hidden');
+    }
+  }
+
+  function setFinalTick(ct, dur) {
+    const bar = qs('#hud-bar');
+    const time = qs('#hud-time');
+    if (bar && dur) bar.style.width = `${Math.min(100, (ct / dur) * 100)}%`;
+    if (time) time.textContent = `${fmtTime(ct)} / ${fmtTime(dur || 0)}`;
+  }
+
   // ---------------- PANEL POR FASE ----------------
   function renderPanel() {
     const phase = state.phase;
-    const n = state.players.length;
-
     if (phase === 'lobby') return renderLobby();
     if (phase === 'preview' || phase === 'scripts') return renderPreview();
     if (phase === 'playing') return renderPlaying();
@@ -333,7 +593,7 @@ export function mountTV(root) {
             <button data-focus class="btn primary" id="btn-catalog">📚 Elegir escena</button>
             <button data-focus class="btn gold" id="btn-auto" ${n ? '' : 'disabled'}>✨ Automática por nº de jugadores</button>
           </div>
-          <p class="hint">Los jugadores se unen escaneando el QR. La app elige el fragmento adecuado al número de jugadores, o selecciona tú del catálogo.</p>
+          <p class="hint">Escenas con guión (doblaje por turnos) o <b>tráilers de YouTube</b> (doblaje libre). La app elige el fragmento adecuado al número de jugadores.</p>
         </div>
       </div>`;
 
@@ -370,28 +630,33 @@ export function mountTV(root) {
       qs('#btn-auto').onclick = autoPickAndPreview;
       return;
     }
+    const free = clip.source === 'youtube';
     const movieTitle = clip.movieTitle || '';
-    const reparto = state.phase === 'scripts'
-      ? `<div class="reparto">
-          ${state.players.map((p) => {
-            const role = clip.roles[p.roleIndex ?? 0];
-            if (!role) return '';
-            return `<span class="role-pill" style="--c:${esc(role.color)}">${esc(p.name)} → <b>${esc(role.name)}</b>${p.shared ? ' *' : ''}</span>`;
-          }).join('')}
+    const reparto =
+      state.phase === 'scripts'
+        ? `<div class="reparto">
+          ${free
+            ? `<span class="role-pill" style="--c:#4cc9f0">🎙 <b>Doblaje libre</b> — sin guión, cada uno dobla cuando quiera</span>`
+            : state.players.map((p) => {
+                const role = clip.roles[p.roleIndex ?? 0];
+                if (!role) return '';
+                return `<span class="role-pill" style="--c:${esc(role.color)}">${esc(p.name)} → <b>${esc(role.name)}</b>${p.shared ? ' *' : ''}</span>`;
+              }).join('')}
         </div>`
-      : '';
+        : '';
 
     panel.innerHTML = `
       <div class="preview-bar">
         <div class="scene-info">
           <span class="badge live">🔊 Voz original · español de España</span>
+          ${free ? '<span class="badge">📺 YouTube · doblaje libre</span>' : ''}
           <h2>${esc(clip.title)}</h2>
-          <p class="muted">${esc(movieTitle)} · ${fmtTime(clip.durationSec)} · ${state.players.length} jugadores${state.phase === 'scripts' ? ' · guiones enviados a los móviles' : ''}</p>
+          <p class="muted">${esc(movieTitle)}${clip.durationSec ? ' · ' + fmtTime(clip.durationSec) : ''} · ${state.players.length} jugadores${state.phase === 'scripts' ? ' · guiones enviados a los móviles' : ''}</p>
         </div>
         <div class="controls">
           <button data-focus class="btn ghost" id="c-restart" title="Reiniciar">⏮ Reiniciar</button>
           <button data-focus class="btn ghost" id="c-play">⏯ Pausa</button>
-          <button data-focus class="btn ghost ${video.loop ? 'on' : ''}" id="c-loop">🔁 Bucle</button>
+          <button data-focus class="btn ghost ${(free ? ytLoop : video.loop) ? 'on' : ''}" id="c-loop">🔁 Bucle</button>
         </div>
         <div class="btn-row">
           <button data-focus class="btn ghost" id="btn-change">🔄 Cambiar escena</button>
@@ -400,58 +665,98 @@ export function mountTV(root) {
             : `<button data-focus class="btn rec big" id="btn-start" ${state.players.length ? '' : 'disabled'}>🎙 ¡Empezar grabación!</button>`}
         </div>
         ${reparto}
-        ${state.phase === 'scripts' ? '<p class="hint">Cada jugador ya ve su guión en el móvil. Repite la preview las veces que queráis antes de empezar.</p>' : ''}
+        ${state.phase === 'scripts' ? '<p class="hint">Repite la preview las veces que queráis antes de empezar. 🎵 En los clips locales la música y el ambiente se conservan: solo se cancela el diálogo original.</p>' : ''}
       </div>`;
 
     qs('#c-restart').onclick = () => {
-      video.currentTime = 0;
-      video.play().catch(() => {});
+      if (free) {
+        yt && yt.seekTo(0);
+        yt && yt.play();
+      } else {
+        video.currentTime = 0;
+        video.play().catch(() => {});
+      }
+      vocal && vocal.resume();
     };
     qs('#c-play').onclick = () => {
-      if (video.paused) video.play().catch(() => {});
+      if (free) {
+        if (!yt) return;
+        // alterna pausa/play según el estado actual
+        if (yt._state === 1) yt.pause();
+        else yt.play();
+      } else if (video.paused) video.play().catch(() => {});
       else video.pause();
+      vocal && vocal.resume();
     };
     qs('#c-loop').onclick = (e) => {
-      video.loop = !video.loop;
-      e.currentTarget.classList.toggle('on', video.loop);
+      if (free) {
+        ytLoop = !ytLoop;
+        e.currentTarget.classList.toggle('on', ytLoop);
+      } else {
+        video.loop = !video.loop;
+        e.currentTarget.classList.toggle('on', video.loop);
+      }
     };
     qs('#btn-change').onclick = openCatalog;
     const assign = qs('#btn-assign');
-    if (assign) assign.onclick = () => conn.send({ t: 'assign', clipId: clip.id });
+    if (assign) assign.onclick = () => conn.send({ t: 'assign', clipId: clip.source === 'youtube' ? undefined : clip.id });
     const start = qs('#btn-start');
     if (start) {
       start.onclick = () => {
         endedSent = false;
         scheduledStart = null;
+        ytScheduled = null;
+        // volumen guía por defecto: locales al 100 (karaoke ya quita la voz), YT al 25
         conn.send({ t: 'record-start', clipStart: Date.now() + 3800 });
       };
     }
   }
 
   function renderPlaying() {
+    const free = isYT();
     panel.innerHTML = `
       <div class="now-playing">
         <div class="np-left">
           <span class="rec-badge"><span class="rec-dot"></span> GRABANDO</span>
           <h2>${esc(state.clip?.title || '')}</h2>
         </div>
+        <label class="vol-row" data-focus-wrap>
+          <span>🎵 Música de fondo</span>
+          <input type="range" id="np-vol" min="0" max="100" value="${bedVol}" />
+          <b id="np-vol-val">${bedVol}%</b>
+        </label>
         <div class="np-progress"><div class="np-bar" id="np-bar" style="width:0%"></div></div>
         <span class="np-time" id="np-time">0:00</span>
-        <p class="hint">Las voces se están grabando en cada móvil. No toques nada hasta que termine el clip.</p>
+        <p class="hint">${free
+          ? '📺 Trailer de YouTube con voz guía al <b id="np-vol-hint">' + bedVol + '%</b>: se escucha música y ambiente a bajo volumen. Los móviles doblan en libre.'
+          : '🎵 Música y ambiente conservados; el diálogo original cancelado en tiempo real. Las voces se graban en cada móvil.'}</p>
       </div>`;
+
+    const vol = qs('#np-vol');
+    vol.oninput = () => {
+      bedVol = Number(vol.value);
+      qs('#np-vol-val').textContent = bedVol + '%';
+      if (isYT()) {
+        if (yt && state.phase === 'playing') yt.setVolume(bedVol);
+      } else if (vocal && vocal.ready) {
+        vocal.setLevel(bedVol / 100);
+      }
+    };
   }
 
   function tickPlayingHud() {
-    if (!video.duration) return;
-    const ct = video.currentTime;
+    const ct = currentClipTime();
+    const dur = isYT() ? yt?.getDuration() || 0 : video.duration;
+    if (!dur || ct == null) return;
     const bar = qs('#np-bar');
     const time = qs('#np-time');
-    if (bar) bar.style.width = `${(ct / video.duration) * 100}%`;
-    if (time) time.textContent = `${fmtTime(ct)} / ${fmtTime(video.duration)}`;
+    if (bar) bar.style.width = `${(ct / dur) * 100}%`;
+    if (time) time.textContent = `${fmtTime(ct)} / ${fmtTime(dur)}`;
   }
 
   function renderCollecting() {
     const any = state.players.some((p) => p.uploaded);
+    if (yt) yt.pause();
     panel.innerHTML = `
       <div class="collecting card">
         <h2>🎬 Fin del clip — subiendo voces…</h2>
@@ -460,7 +765,7 @@ export function mountTV(root) {
             const role = state.clip?.roles?.[p.roleIndex ?? 0];
             return `<div class="up-card ${p.uploaded ? 'done' : ''}">
               <span class="up-av" style="--c:${esc(role?.color || '#888')}">${esc(p.name[0] || '?')}</span>
-              <div><b>${esc(p.name)}</b><br/><span class="muted">${esc(role?.name || '')}</span></div>
+              <div><b>${esc(p.name)}</b><br/><span class="muted">${esc(role?.name || 'doblaje libre')}</span></div>
               <span class="up-status">${p.uploaded ? '✅' : p.connected ? '⟳' : '…'}</span>
             </div>`;
           }).join('')}
@@ -484,21 +789,25 @@ export function mountTV(root) {
         </div>
         <div class="btn-row">
           <button data-focus class="btn ghost" id="f-replay">🔁 Repetir</button>
-          <button data-focus class="btn gold" id="f-export">⬇ Exportar vídeo</button>
+          ${isYT() ? '' : '<button data-focus class="btn gold" id="f-export">⬇ Exportar vídeo</button>'}
           <button data-focus class="btn ghost" id="btn-change">🔄 Nueva escena</button>
           <button data-focus class="btn ghost" id="btn-lobby">🏠 Lobby</button>
         </div>
-        <p class="hint">La mezcla con todas las voces queda guardada en la sesión: se puede volver a ver con «Repetir» o desde <b>/watch?c=${code}</b>.</p>
+        <p class="hint">${isYT()
+          ? 'Las voces se mezclan sobre el trailer (bed al ' + Math.round(bedVol * 0.6) + '%). La exportación de archivo está disponible con clips locales.'
+          : 'La mezcla con todas las voces queda guardada en la sesión: se puede volver a ver con «Repetir» o desde <b>/watch?c=' + code + '</b>.'}</p>
       </div>`;
 
     qs('#f-replay').onclick = async () => {
       if (finalPlayer) await finalPlayer.play().catch(() => showPlayGuard());
     };
-    qs('#f-export').onclick = doExport;
+    const exp = qs('#f-export');
+    if (exp) exp.onclick = doExport;
     qs('#btn-change').onclick = openCatalog;
     qs('#btn-lobby').onclick = () => {
       if (finalPlayer) finalPlayer.stop();
       finalPlayer = null;
+      destroyYT();
       conn.send({ t: 'phase', phase: 'lobby' });
     };
   }
@@ -538,7 +847,7 @@ export function mountTV(root) {
     const phase = state.phase;
     if (phase === 'playing') {
       hud.innerHTML = `
-        <div class="hud-top"><span class="rec-badge"><span class="rec-dot"></span> GRABANDO</span></div>
+        <div class="hud-top"><span class="rec-badge"><span class="rec-dot"></span> GRABANDO</span>${isYT() ? '<span class="badge">📺 YouTube · guía ' + bedVol + '%</span>' : '<span class="badge live">🎵 sin diálogo original</span>'}</div>
         <div class="countdown hidden" id="hud-count"></div>
         <div class="hud-caption hidden" id="hud-caption"></div>`;
     } else if (phase === 'final') {
@@ -550,7 +859,7 @@ export function mountTV(root) {
       hud.innerHTML = `<div class="hud-placeholder">
         <span class="ph-icon">🎞️</span>
         <b>Elige una escena para empezar</b>
-        <span class="muted">Los jugadores se unen escaneando el QR</span>
+        <span class="muted">Escenas con guión o trailers de YouTube</span>
       </div>`;
     } else {
       hud.innerHTML = '';
@@ -568,18 +877,24 @@ export function mountTV(root) {
       count.textContent = String(Math.max(1, Math.ceil(left / 1000)));
     } else {
       count.classList.add('hidden');
-      // cartel de turno en la TV (los móviles llevan el suyo propio)
       const cap = qs('#hud-caption');
-      if (cap && video.duration) {
-        const l = currentLine(video.currentTime);
-        const byRole = playersByRole();
-        if (l) {
-          const names = byRole.get(state.clip.roles.indexOf(l.role)) || [l.role.name];
-          cap.innerHTML = `<span class="cap-name" style="color:${esc(l.role.color)}">${esc(names.join(' + '))}</span><span class="cap-text">${esc(l.text)}</span>`;
-          cap.classList.remove('hidden');
-        } else {
-          cap.classList.add('hidden');
-        }
+      if (!cap) return;
+      if (state.clip?.free || !state.clip?.roles?.length) {
+        // doblaje libre: sin líneas, solo indicación
+        cap.innerHTML = `<span class="cap-name" style="color:#f5c542">DOBLAJE LIBRE</span><span class="cap-text">¡Los móviles están grabando!</span>`;
+        cap.classList.remove('hidden');
+        return;
+      }
+      const ct = currentClipTime();
+      if (ct == null) return;
+      const l = currentLine(ct);
+      const byRole = playersByRole();
+      if (l) {
+        const names = byRole.get(state.clip.roles.indexOf(l.role)) || [l.role.name];
+        cap.innerHTML = `<span class="cap-name" style="color:${esc(l.role.color)}">${esc(names.join(' + '))}</span><span class="cap-text">${esc(l.text)}</span>`;
+        cap.classList.remove('hidden');
+      } else {
+        cap.classList.add('hidden');
       }
     }
   }, 120);
@@ -590,16 +905,19 @@ export function mountTV(root) {
     overlayOpen = true;
     overlay.classList.remove('hidden');
     pushBack(closeCatalog);
-    if (!catalog) {
-      overlay.innerHTML = `<div class="overlay-card"><h2>Cargando catálogo…</h2></div>`;
-      try {
-        catalog = await getJSON('/api/catalog');
-      } catch (e) {
-        overlay.innerHTML = `<div class="overlay-card"><h2>⚠️ Error de catálogo</h2></div>`;
-        return;
-      }
+    overlay.innerHTML = `<div class="overlay-card"><h2>Cargando catálogo…</h2></div>`;
+    try {
+      const [cat, tr] = await Promise.all([
+        catalog ? null : getJSON('/api/catalog'),
+        trailers ? null : getJSON('/api/trailers')
+      ]);
+      if (cat) catalog = cat;
+      if (tr) trailers = tr;
+    } catch (e) {
+      overlay.innerHTML = `<div class="overlay-card"><h2>⚠️ Error de catálogo</h2></div>`;
+      return;
     }
-    renderCatalog();
+    renderCatalog('');
   }
 
   function closeCatalog() {
@@ -608,21 +926,31 @@ export function mountTV(root) {
     overlay.innerHTML = '';
   }
 
-  function renderCatalog() {
+  function renderCatalog(query) {
     const n = state.players.filter((p) => p.connected).length || state.players.length;
-    const tmdb = catalog.tmdb || [];
+    const q = (query || '').toLowerCase().trim();
+    const match = (s) => !q || String(s || '').toLowerCase().includes(q);
+    const movies = (catalog.movies || []).filter((m) => match(m.title) || m.clips.some((c) => match(c.title)));
+    const trs = (trailers?.trailers || []).filter((t) => match(t.title) || match(t.movieTitle));
+    const tmdb = (catalog.tmdb || []).filter((x) => match(x.title));
+
     overlay.innerHTML = `
       <div class="overlay-card">
         <header class="ov-head">
-          <h2>📚 Catálogo de escenas</h2>
+          <h2>📚 Catálogo</h2>
           <div class="btn-row">
+            <input data-focus class="ov-search" id="cat-search" placeholder="🔍 Buscar película…" value="${esc(query || '')}" />
             <button data-focus class="btn gold" id="cat-auto">✨ Automática para ${n || '—'} jugador${n === 1 ? '' : 'es'}</button>
             <button data-focus class="btn ghost" id="cat-close">✖ Cerrar</button>
           </div>
         </header>
+
+        ${movies.length
+          ? `<h3 class="ov-sub">🎬 Escenas con guión — doblaje por turnos</h3>
         <div class="movie-grid">
-          ${(catalog.movies || []).map(
-            (m) => `
+          ${movies
+            .map(
+              (m) => `
             <article class="movie-card">
               <div class="movie-backdrop" style="background-image:url('${esc(m.backdrop)}')">
                 <span class="badge">${esc(m.genre)}</span>
@@ -643,10 +971,33 @@ export function mountTV(root) {
                 </ul>
               </div>
             </article>`
-          ).join('')}
+            )
+            .join('')}
+        </div>`
+          : ''}
+
+        ${trs.length
+          ? `<h3 class="ov-sub">📺 Trailers de YouTube — doblaje libre (embed oficial, sin descargas)</h3>
+        <div class="yt-grid">
+          ${trs
+            .map(
+              (t) => `<button data-focus class="yt-card"
+                data-ytid="${esc(t.youtubeId)}"
+                data-yttitle="${esc(t.title)}"
+                data-ytmovie="${esc(t.movieTitle || '')}"
+                data-ytcast="${t.castellano ? '1' : '0'}">
+                <img class="yt-thumb" src="https://i.ytimg.com/vi/${esc(t.youtubeId)}/hqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'" />
+                <span class="yt-badge">${t.castellano ? '🇪🇸 castellano' : '🌍 español'}</span>
+                <span class="yt-info"><b>${esc(t.title)}</b><span class="muted">${esc(t.year || '')}</span></span>
+              </button>`
+            )
+            .join('')}
         </div>
+        ${trailers?.curatedOnly ? '<p class="hint">💡 Con una <b>TMDB_API_KEY</b> gratis el catálogo de trailers se amplía automáticamente con los estrenos en español de España.</p>' : ''}`
+          : ''}
+
         ${tmdb.length
-          ? `<h3 class="ov-sub">🎬 Catálogo general (TMDB) — para explorar; añade tus clips legales para poder doblarlos</h3>
+          ? `<h3 class="ov-sub">🎬 Catálogo general (TMDB) — para explorar</h3>
              <div class="poster-grid">
               ${tmdb
                 .map(
@@ -664,11 +1015,37 @@ export function mountTV(root) {
       closeCatalog();
       await autoPickAndPreview();
     };
+    const search = qs('#cat-search');
+    search.oninput = () => {
+      const v = search.value;
+      renderCatalog(v);
+      const s = qs('#cat-search');
+      s.focus();
+      s.setSelectionRange(v.length, v.length);
+    };
     overlay.querySelectorAll('[data-clip]').forEach((b) => {
       b.onclick = () => {
         const clipId = b.getAttribute('data-clip');
         closeCatalog();
         conn.send({ t: 'phase', phase: 'preview', clipId });
+      };
+    });
+    overlay.querySelectorAll('[data-ytid]').forEach((b) => {
+      b.onclick = () => {
+        const ytId = b.getAttribute('data-ytid');
+        closeCatalog();
+        conn.send({
+          t: 'phase',
+          phase: 'preview',
+          clip: {
+            id: 'yt-' + ytId,
+            source: 'youtube',
+            youtubeId: ytId,
+            title: b.getAttribute('data-yttitle'),
+            movieTitle: b.getAttribute('data-ytmovie'),
+            castellano: b.getAttribute('data-ytcast') === '1'
+          }
+        });
       };
     });
   }
