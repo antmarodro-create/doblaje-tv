@@ -1,0 +1,186 @@
+// Reproductor del "doblaje final": vídeo mudo + una pista de audio por jugador,
+// sincronizadas por el instante en el que cada móvil empezó a grabar.
+// Además puede exportar una única mezcla (vídeo + todas las voces) en .webm.
+
+export async function loadTracks(code) {
+  const r = await fetch(`/api/sessions/${code}/tracks`);
+  if (!r.ok) throw new Error('tracks');
+  return r.json();
+}
+
+export class FinalPlayer {
+  /**
+   * @param {{video: HTMLVideoElement, clip: any, tracks: any[], onCaption?: Function, onTick?: Function}} opts
+   */
+  constructor({ video, clip, tracks, onCaption, onTick }) {
+    this.video = video;
+    this.clip = clip;
+    this.tracks = tracks;
+    this.onCaption = onCaption || (() => {});
+    this.onTick = onTick || (() => {});
+    this.ctx = null;
+    this.dest = null;
+    this.buffers = [];
+    this.sources = [];
+    this._prepared = false;
+    this._tick = null;
+    this.playersByRole = new Map();
+    for (const t of tracks) {
+      if (t.roleIndex == null) continue;
+      const arr = this.playersByRole.get(t.roleIndex) || [];
+      arr.push(t.name);
+      this.playersByRole.set(t.roleIndex, arr);
+    }
+    this.lines = (clip?.roles || []).flatMap((role, ri) =>
+      (role.lines || []).map((l) => ({ ...l, ri, role }))
+    );
+  }
+
+  async prepare() {
+    if (this._prepared) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    this.ctx = new AC();
+    this.dest = this.ctx.createMediaStreamDestination();
+    this.buffers = await Promise.all(
+      this.tracks.map(async (t) => {
+        const ab = await fetch(t.url).then((r) => r.arrayBuffer());
+        return await this.ctx.decodeAudioData(ab);
+      })
+    );
+    this._prepared = true;
+  }
+
+  _buildSources() {
+    // Los buffer sources solo sirven una vez: se recrean en cada reproducción.
+    for (const s of this.sources) {
+      try {
+        s.stop();
+      } catch {}
+    }
+    this.sources = [];
+    const t0 = this.ctx.currentTime + 0.08;
+    this.tracks.forEach((t, i) => {
+      const buf = this.buffers[i];
+      if (!buf) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const gain = this.ctx.createGain();
+      gain.gain.value = 1;
+      src.connect(gain);
+      gain.connect(this.ctx.destination);
+      gain.connect(this.dest);
+      const offset = Number(t.recStartClipTime) || 0;
+      // offset>0: el móvil empezó a grabar cuando el clip ya llevaba offset segundos.
+      try {
+        if (offset >= 0) {
+          src.start(t0, Math.min(offset, Math.max(0, buf.duration - 0.05)));
+        } else {
+          src.start(t0 - offset, 0);
+        }
+      } catch (e) {
+        console.warn('source start', e);
+      }
+      this.sources.push(src);
+    });
+  }
+
+  _startClock() {
+    if (this._tick) clearInterval(this._tick);
+    this._tick = setInterval(() => {
+      const ct = this.video.currentTime;
+      this.onTick(ct, this.video.duration || this.clip?.durationSec || 0);
+      let active = null;
+      for (const l of this.lines) {
+        if (ct >= l.t && ct < l.t + l.d) {
+          active = l;
+          break;
+        }
+      }
+      if (active) {
+        const names = this.playersByRole.get(active.ri) || [active.role.name];
+        this.onCaption({ text: active.text, name: names.join(' + '), color: active.role.color });
+      } else {
+        this.onCaption(null);
+      }
+    }, 120);
+  }
+
+  async play() {
+    await this.prepare();
+    if (this.ctx.state === 'suspended') await this.ctx.resume();
+    this.video.muted = true;
+    this.video.currentTime = 0;
+    this._buildSources();
+    this._startClock();
+    await this.video.play();
+  }
+
+  pause() {
+    try {
+      this.ctx && this.ctx.suspend();
+    } catch {}
+    this.video.pause();
+  }
+
+  async resume() {
+    if (this.ctx && this.ctx.state === 'suspended') await this.ctx.resume();
+    await this.video.play();
+  }
+
+  stop() {
+    if (this._tick) clearInterval(this._tick);
+    this._tick = null;
+    for (const s of this.sources) {
+      try {
+        s.stop();
+      } catch {}
+    }
+    this.sources = [];
+    try {
+      this.video.pause();
+    } catch {}
+  }
+
+  // Reproduce una vez entera grabando la mezcla → Blob (vídeo+audio).
+  async exportOnce(onProgress) {
+    await this.play();
+    const capture = this.video.captureStream || this.video.mozCaptureStream;
+    if (!capture) throw new Error('no-capture');
+    const vs = capture.call(this.video);
+    const stream = new MediaStream([
+      ...vs.getVideoTracks(),
+      ...this.dest.stream.getAudioTracks()
+    ]);
+    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+      ? 'video/webm;codecs=vp9,opus'
+      : 'video/webm';
+    const mr = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4_000_000 });
+    const chunks = [];
+    mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const done = new Promise((resolve) => {
+      mr.onstop = () => resolve(new Blob(chunks, { type: 'video/webm' }));
+    });
+    mr.start(1000);
+    const onTime = () => onProgress && onProgress(this.video.currentTime, this.video.duration || 0);
+    this.video.addEventListener('timeupdate', onTime);
+    await new Promise((resolve) => {
+      this.video.onended = resolve;
+    });
+    this.video.removeEventListener('timeupdate', onTime);
+    mr.stop();
+    this.video.onended = null;
+    return done;
+  }
+}
+
+export function downloadBlob(blob, filename) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(a.href);
+    a.remove();
+  }, 5000);
+}

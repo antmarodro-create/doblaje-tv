@@ -1,0 +1,131 @@
+{
+  "movies": [
+    {
+      "id": "leyenda-bosque",
+      "title": "La Leyenda del Bosque",
+      "year": 2024,
+      "genre": "Animación",
+      "synopsis": "Una niña, un espíritu del río y un oso torpe cruzan el bosque antes de que salga la luna.",
+      "backdrop": "/media/backdrops/bosque.jpg"
+    },
+    {
+      "id": "espacio-2099",
+      "title": "Espacio 2099",
+      "year": 2025,
+      "genre": "Ciencia ficción",
+      "synopsis": "Una señal de hace doscientos años llega al hangar de la Tierra. No pide socorro: pide que no bajemos.",
+      "backdrop": "/media/backdrops/espacio.jpg"
+    },
+    {
+      "id": "detective-gran-via",
+      "title": "El Detective de Gran Vía",
+      "year": 2023,
+      "genre": "Comedia negra",
+      "synopsis": "Una inspectora, una factura falsa y un sospechoso que juraría haber tomado el té con una duquesa.",
+      "backdrop": "/media/backdrops/detective.jpg"
+    }
+  ],
+  "clips": [
+    {
+      "id": "bosque-cruce",
+      "movieId": "leyenda-bosque",
+      "title": "Escena 1 — El cruce del río",
+      "minPlayers": 2,
+      "maxPlayers": 6,
+      "roles": [
+        { "id": "luna", "name": "Luna", "color": "#ffd166" },
+        { "id": "brisa", "name": "Brisa", "color": "#06d6a0" },
+        { "id": "oso", "name": "Oso Torpe", "color": "#ef476f" }
+      ],
+      "blocks": [
+        {
+          "role": "brisa",
+          "start": 2.0,
+          "file": "blocks/bosque-1-brisa.mp3",
+          "text": "¿Quién atraviesa mi río a esta hora? Solo los valientes... o los tercos. ¡Yo soy Brisa, y este río obedece a mi voz!"
+        },
+        {
+          "role": "luna",
+          "start": 16.5,
+          "file": "blocks/bosque-2-luna.mp3",
+          "text": "Soy Luna, y necesito llegar al otro lado antes de que salga la luna. ¿Me ayudas, por favor? Prometo no mojarme los zapatos... más de lo inevitable."
+        },
+        {
+          "role": "oso",
+          "start": 31.0,
+          "file": "blocks/bosque-3-oso.mp3",
+          "text": "¡Yo! ¡Yo ayudo! Soy Oso Torpe, y aunque tropecé siete veces camino al río, nunca me caí del todo. ¡Subid a mi espalda, que sé nadar! ...Más o menos."
+        },
+        {
+          "role": "brisa",
+          "start": 45.5,
+          "file": "blocks/bosque-4-brisa.mp3",
+          "text": "Entonces, que el río se abra, que la corriente baje el volumen y que el puente de espuma esté listo. ¡Atravesad con cuidado, pequeños viajeros! Y Luna... la luna saldrá cuando tenga que salir."
+        }
+      ]
+    },
+    {
+      "id": "espacio-senal",
+      "movieId": "espacio-2099",
+      "title": "Escena 1 — La señal del hangar",
+      "minPlayers": 2,
+      "maxPlayers": 6,
+      "roles": [
+        { "id": "vela", "name": "Capitana Vela", "color": "#4cc9f0" },
+        { "id": "iriarte", "name": "Dr. Iriarte", "color": "#b388ff" },
+        { "id": "rob9", "name": "ROB-9", "color": "#ff9f1c" }
+      ],
+      "blocks": [
+        {
+          "role": "vela",
+          "start": 2.0,
+          "file": "blocks/espacio-1-vela.mp3",
+          "text": "Doctor, dígame que esa señal no es lo que creo. Quiero oírlo con sus propias palabras y sin adornos."
+        },
+        {
+          "role": "iriarte",
+          "start": 16.5,
+          "file": "blocks/espacio-2-iriarte.mp3",
+          "text": "Es... exactamente lo que usted cree, Capitana. Una voz repitiendo las coordenadas de la Tierra, grabada hace doscientos años. Y no pide socorro: pide que no bajemos."
+        },
+        {
+          "role": "rob9",
+          "start": 31.0,
+          "file": "blocks/espacio-3-rob9.mp3",
+          "text": "Aviso: humedad en el hangar, temperatura nominal y una voz humana a catorce decibelios por encima de lo recomendable. Recomiendo bajar el volumen... o subir la valentía."
+        },
+        {
+          "role": "vela",
+          "start": 45.5,
+          "file": "blocks/espacio-4-vela.mp3",
+          "text": "Bueno, ROB-9, sube la valentía al máximo. Doctor, prepare el módulo. Vamos a responder esa señal... con nuestra propia voz."
+        }
+      ]
+    },
+    {
+      "id": "detective-cafe",
+      "movieId": "detective-gran-via",
+      "title": "Escena 1 — El café de las seis",
+      "minPlayers": 2,
+      "maxPlayers": 4,
+      "roles": [
+        { "id": "rubio", "name": "Inspectora Rubio", "color": "#f72585" },
+        { "id": "conde", "name": "El Falso Conde", "color": "#4895ef" }
+      ],
+      "blocks": [
+        {
+          "role": "rubio",
+          "start": 2.5,
+          "file": "blocks/detective-1-rubio.mp3",
+          "text": "Buenas tardes. No se mueva, señor conde... o como sea que se llame hoy. Tengo tres testigos, una factura falsa y un café frío que demuestran que usted estuvo en el banco a las seis menos cuarto. Explíquese, y hágalo en español de España, que las grabaciones se escuchan perfectas."
+        },
+        {
+          "role": "conde",
+          "start": 24.0,
+          "file": "blocks/detective-2-conde.mp3",
+          "text": "Inspectora, qué tremenda sospecha. Yo a las seis menos cuarto estaba... tomando el té con la duquesa. Sí, con la duquesa, que es muy real y muy puntual. Aunque, ahora que lo pienso... la duquesa llegó a las seis y media. Empiezo a incomodarme. ¿Puede repetir usted esas grabaciones?"
+        }
+      ]
+    }
+  ]
+}

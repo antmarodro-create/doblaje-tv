@@ -1,0 +1,30 @@
+{
+  "name": "dubtv",
+  "version": "0.1.0",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "npm run build && wrangler dev --ip 0.0.0.0",
+    "preview": "wrangler dev --ip 0.0.0.0",
+    "deploy": "npm run build && wrangler deploy",
+    "assemble": "node scripts/assemble.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "qa": "node scripts/qa.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "description": "Doblaje TV — karaoke de doblaje para Fire TV con el móvil como micrófono",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "ffmpeg-static": "^5.3.0",
+    "hono": "^4.13.27",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0",
+    "wrangler": "^4.86.0",
+    "ws": "^8.23.3"
+  },
+  "private": true,
+  "type": "module"
+}
