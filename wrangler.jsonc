@@ -16,8 +16,11 @@
   "migrations": [
     { "tag": "v1", "new_classes": ["SessionRoom"] }
   ],
-  "r2_buckets": [
-    { "binding": "RECORDINGS", "bucket_name": "dubtv-recordings" }
+  "kv_namespaces": [
+    {
+      "binding": "RECORDINGS",
+      "id": "dubtvrecordings000000000000000000"
+    }
   ],
   "vars": {
     "TMDB_API_KEY": ""

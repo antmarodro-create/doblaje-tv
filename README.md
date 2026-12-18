@@ -5,7 +5,8 @@ se ve un fragmento de película con el **audio original en español de España**
 se unen con un QR desde sus móviles, reciben un personaje y su guion, **graban su voz**
 y el resultado se mezcla y se proyecta en la tele.
 
-**Gratis de punta a punta**: Cloudflare Workers (hobby) + YouTube (embeds oficiales) + R2.
+**Gratis de punta a punta**: Cloudflare Workers (hobby) + YouTube (embeds oficiales) +
+Workers KV para grabaciones (tier gratis, **sin tarjeta**, borrado automático a los 30 días).
 
 ---
 
@@ -95,7 +96,7 @@ Capturas del flujo completo en `qa/` (lobby, catálogo, tráilers, guion, grabac
 | Variable | Uso |
 |---|---|
 | `TMDB_API_KEY` | Catálogo dinámico de tráilers es-ES (opcional) |
-| `RECORDINGS_BUCKET` | Bucket R2 de grabaciones (ya en wrangler.jsonc) |
+| Grabaciones | Workers KV (binding `RECORDINGS` en wrangler.jsonc) — 1 GB gratis, sin tarjeta; TTL automático de 30 días |
 
 ### Estructura
 
@@ -112,9 +113,10 @@ scripts/        build, assemble (media), smoke, qa
 
 ## ☁️ Hosting gratuito (recomendado)
 
-**Cloudflare Pages + Workers + R2** (tier hobby, gratis): Workers ejecuta el juego
-(WebSocket + Durable Objects + R2 para grabaciones), Pages sirve nada — todo va por el
-mismo Worker. Despliegue en dos comandos:
+**Cloudflare Workers + Workers KV** (tier hobby, gratis y **sin tarjeta**): Workers
+ejecuta el juego (WebSocket + Durable Objects + KV para grabaciones —1 GB gratis con
+borrado automático a los 30 días), Pages no hace falta: todo va por el mismo Worker.
+Despliegue en dos comandos:
 
 ```bash
 npx wrangler secret put TMDB_API_KEY   # opcional
@@ -125,7 +127,7 @@ El workflow `.github/workflows/deploy.yml` despliega en cada push a `main`
 (necesita los secretos `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID`) y compila
 el APK de Fire TV.
 
-**Alternativas**: Cloudflare Workers solo (si no usas R2), un VPS con Node, o
+**Alternativas**: un VPS con Node, o
 Fly.io/Railway (con WebSockets nativas). GitHub Pages y Netlify **no** sirven para
 la parte en vivo (sin WebSockets/Durable Objects); Netlify sí para la landing estática.
 

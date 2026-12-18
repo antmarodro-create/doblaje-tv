@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { SessionRoom } from './session-do.js';
 import { getCatalog, getTrailers, pickClip, allClips } from './catalog.js';
 import { trackExt, trackKey } from './track.js';
+import { putBlob, getBlob, exists } from './store.js';
 
 // La clase Durable Object debe exportarse desde el módulo principal.
 export { SessionRoom };
@@ -53,12 +54,12 @@ app.get('/api/sessions/:code/status', async (c) => {
   const state = await res.json();
   const tr = await roomFetch(c.env, code, '/tracks');
   const tracks = tr.ok ? await tr.json() : { players: [] };
-  const finalObj = await c.env.RECORDINGS.head(`sessions/${code}/final.webm`);
+  const hasFinal = await exists(c.env.RECORDINGS, `sessions/${code}/final.webm`);
   return c.json({
     state,
     clip: state.clip,
     tracks: tracks.players || [],
-    hasFinal: !!finalObj
+    hasFinal
   });
 });
 
@@ -112,10 +113,10 @@ app.post('/api/sessions/:code/upload', async (c) => {
 
   const buf = await c.req.arrayBuffer();
   if (!buf.byteLength) return c.json({ error: 'empty' }, 400);
-  if (buf.byteLength > 90 * 1024 * 1024) return c.json({ error: 'too big' }, 413);
+  if (buf.byteLength > 60 * 1024 * 1024) return c.json({ error: 'too big' }, 413);
 
   const key = trackKey(code, playerId, contentType);
-  await c.env.RECORDINGS.put(key, buf, { httpMetadata: { contentType } });
+  await putBlob(c.env.RECORDINGS, key, buf, contentType);
 
   const n = await roomFetch(c.env, code, '/notify-upload', {
     method: 'POST',
@@ -153,10 +154,10 @@ app.get('/api/sessions/:code/tracks/:pid', async (c) => {
   const data = await res.json();
   const p = data.players.find((x) => x.playerId === pid);
   if (!p) return c.json({ error: 'no track' }, 404);
-  const obj = await c.env.RECORDINGS.get(trackKey(code, pid, p.contentType));
+  const obj = await getBlob(c.env.RECORDINGS, trackKey(code, pid, p.contentType));
   if (!obj) return c.json({ error: 'not found' }, 404);
   const headers = new Headers();
-  headers.set('content-type', p.contentType || 'audio/webm');
+  headers.set('content-type', obj.contentType || p.contentType || 'audio/webm');
   headers.set('cache-control', 'public, max-age=3600');
   return new Response(obj.body, { headers });
 });
@@ -167,18 +168,16 @@ app.post('/api/sessions/:code/final', async (c) => {
   const contentType = c.req.header('content-type') || 'video/webm';
   const buf = await c.req.arrayBuffer();
   if (!buf.byteLength) return c.json({ error: 'empty' }, 400);
-  await c.env.RECORDINGS.put(`sessions/${code}/final.webm`, buf, {
-    httpMetadata: { contentType }
-  });
+  await putBlob(c.env.RECORDINGS, `sessions/${code}/final.webm`, buf, contentType);
   return c.json({ ok: true });
 });
 
 app.get('/api/sessions/:code/final', async (c) => {
   const code = String(c.req.param('code')).toUpperCase();
-  const obj = await c.env.RECORDINGS.get(`sessions/${code}/final.webm`);
+  const obj = await getBlob(c.env.RECORDINGS, `sessions/${code}/final.webm`);
   if (!obj) return c.json({ error: 'no final' }, 404);
   const headers = new Headers();
-  headers.set('content-type', obj.httpMetadata?.contentType || 'video/webm');
+  headers.set('content-type', obj.contentType || 'video/webm');
   headers.set('cache-control', 'public, max-age=3600');
   return new Response(obj.body, { headers });
 });
