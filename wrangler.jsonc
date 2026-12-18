@@ -23,7 +23,7 @@
     }
   ],
   "vars": {
-    "TMDB_API_KEY": ""
+    "_comment": "TMDB_API_KEY se inyecta como secret (wrangler secret put) y en local con .dev.vars"
   },
   "dev": {
     "port": 8787
