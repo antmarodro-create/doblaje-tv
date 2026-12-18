@@ -1,6 +1,10 @@
 // Comprueba /tv en producción con navegador LIMPIO (sin service worker).
 import { chromium } from 'playwright';
-const b = await chromium.launch({ executablePath: process.env.CHROME });
+const b = await chromium.launch({
+  executablePath:
+    process.env.CHROME_PATH ||
+    '/opt/playwright/browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell'
+});
 const p = await b.newPage({ viewport: { width: 1500, height: 940 } });
 await p.goto('https://dubtv.antmarodro.workers.dev/tv', { waitUntil: 'domcontentloaded' });
 await p.waitForSelector('.tv-root');
