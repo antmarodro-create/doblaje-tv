@@ -23,6 +23,15 @@ const shot = async (page, name) => {
 };
 const check = (cond, msg) => { if (!cond) throw new Error(msg); };
 
+// La TV no debe scrollear la página: todo el scroll es interno.
+const noDocScroll = async (page, label) => {
+  const s = await page.evaluate(() => ({
+    sh: document.documentElement.scrollHeight,
+    ch: document.documentElement.clientHeight
+  }));
+  log(s.sh <= s.ch + 1, `Sin scroll de página: ${label}`, `${s.sh}/${s.ch}`);
+};
+
 const browser = await chromium.launch({
   executablePath:
     process.env.CHROME_PATH ||
@@ -74,6 +83,7 @@ try {
     { timeout: 10000 }
   );
   log(true, '2 jugadores en lobby', await tv.textContent('.count-pill'));
+  await noDocScroll(tv, 'lobby');
   await shot(tv, 'tv-lobby.png');
 
   // ── 3. Catálogo: escenas con guion + tráilers YouTube + buscador ──
@@ -84,6 +94,7 @@ try {
   await tv.waitForSelector('.yt-grid .yt-card', { timeout: 20000 });
   const nTrailers = await tv.evaluate(() => document.querySelectorAll('.yt-card').length);
   log(nTrailers >= 4, 'Catálogo con tráilers de YouTube', `${nTrailers} tráilers`);
+  await noDocScroll(tv, 'catálogo abierto');
   await shot(tv, 'tv-catalog.png');
 
   await tv.fill('#cat-search', 'shrek');
@@ -142,6 +153,7 @@ try {
     { timeout: 15000 }
   );
   log(true, 'Preview de escena con vídeo cargado', (await tv.textContent('.scene-info h2')).trim());
+  await noDocScroll(tv, 'preview');
   await shot(tv, 'tv-preview.png');
 
   // ── 7. Vista de reparto ──
@@ -163,6 +175,7 @@ try {
   await tv.waitForTimeout(1500);
   const volVal = await tv.inputValue('#np-vol');
   log(volVal === '100', 'Regulador de música de fondo visible', `valor ${volVal}`);
+  await noDocScroll(tv, 'grabación');
   await shot(tv, 'tv-playing.png');
   await shot(p1, 'phone-playing.png');
 
@@ -180,6 +193,7 @@ try {
   );
   await tv.waitForSelector('.hud-caption:not(.hidden)', { timeout: 30000 }).catch(() => {});
   log(true, 'Vista final reproduciendo la mezcla');
+  await noDocScroll(tv, 'final');
   await shot(tv, 'tv-final.png');
   await p1.waitForSelector('.final-card', { timeout: 60000 });
   await shot(p1, 'phone-final.png');

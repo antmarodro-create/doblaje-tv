@@ -393,6 +393,23 @@ button { font-family: inherit; }
 #slot video, #w-slot video { width: 100%; border-radius: 16px; background: #000; border: 1px solid var(--line); }
 .cap-slot { margin-top: 14px; font-size: 17px; }
 
+/* ---------- TV: la página NUNCA hace scroll; el scroll es solo interno ---------- */
+body.mode-tv { overflow: hidden; height: 100vh; overscroll-behavior: none; font-size: 18px; }
+body.mode-tv .tv-root { height: 100vh; min-height: 0; overflow: hidden; }
+body.mode-tv .tv-top { flex: none; }
+body.mode-tv .tv-main { grid-template-rows: minmax(0, 1fr); }
+/* La pantalla estira en su fila (vídeo con letterbox) en vez de crecer con el aspecto */
+body.mode-tv .tv-screen { align-self: stretch; aspect-ratio: auto; min-height: 0; }
+/* El panel derecho es el único que scrollea (lobby, preview, reparto, subidas…) */
+body.mode-tv .tv-panel { max-height: none; min-height: 0; overscroll-behavior: contain; }
+body.mode-tv .tv-overlay { overscroll-behavior: contain; }
+/* En ventanas estrechas (<1100px) se recupera el scroll normal */
+@media (max-width: 1100px) {
+  body.mode-tv { overflow: auto; height: auto; }
+  body.mode-tv .tv-root { height: auto; min-height: 100vh; overflow: visible; }
+  body.mode-tv .tv-screen { aspect-ratio: 16 / 9; }
+}
+
 /* ---------- Ajustes TV ---------- */
 body.mode-tv { font-size: 18px; }
 body.mode-tv .btn { min-height: 64px; font-size: 19px; padding: 0 26px; }
