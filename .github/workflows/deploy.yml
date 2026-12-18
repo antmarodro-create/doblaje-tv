@@ -38,14 +38,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
-      - name: Instalar SDK (platform 34)
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - name: Instalar platform-34 (SDK preinstalado del runner)
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SM=$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager | head -n1)
+          yes | "$SM" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
+          "$SM" --sdk_root="$SDK" "platforms;android-34" "build-tools;34.0.0"
       - name: Compilar APK (Gradle 8.9)
         run: |
-          curl -sL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
-          unzip -q /tmp/gradle.zip -d /opt
-          /opt/gradle-8.9/bin/gradle -p android assembleDebug --no-daemon
+          curl -sL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP"/gradle-8.9/bin/gradle -p android assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: dobllaje-tv-firetv-apk
