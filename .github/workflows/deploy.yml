@@ -26,7 +26,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Aviso (secrets sin configurar)
         if: env.HAS_CF != 'true'
-        run: echo "::notice::Sin CLOUDFLARE_API_TOKEN en los secrets: deploy omitido. Añádelo en Settings → Secrets and variables → Actions para auto-deploy."
+        run: 'echo "::notice::Secrets de Cloudflare ausentes - deploy omitido. Anade CLOUDFLARE_API_TOKEN y CLOUDFLARE_ACCOUNT_ID en Settings, Secrets and variables, Actions."'
 
   # APK nativo para Fire TV / Android TV (wrapper WebView + leanback).
   # Se publica como artefacto de la ejecución (Actions → Artifacts).
