@@ -394,8 +394,10 @@ button { font-family: inherit; }
 .cap-slot { margin-top: 14px; font-size: 17px; }
 
 /* ---------- TV: la página NUNCA hace scroll; el scroll es solo interno ---------- */
-body.mode-tv { overflow: hidden; height: 100vh; overscroll-behavior: none; font-size: 18px; }
-body.mode-tv .tv-root { height: 100vh; min-height: 0; overflow: hidden; }
+/* height:100dvh (si el motor lo soporta) = sigue a la ventana con barra de URL;
+   sin soporte se queda en 100vh y el documento sigue bloqueado igual. */
+body.mode-tv { overflow: hidden; height: 100vh; height: 100dvh; overscroll-behavior: none; font-size: 18px; }
+body.mode-tv .tv-root { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
 body.mode-tv .tv-top { flex: none; }
 body.mode-tv .tv-main { grid-template-rows: minmax(0, 1fr); }
 /* La pantalla estira en su fila (vídeo con letterbox) en vez de crecer con el aspecto */
@@ -403,10 +405,11 @@ body.mode-tv .tv-screen { align-self: stretch; aspect-ratio: auto; min-height: 0
 /* El panel derecho es el único que scrollea (lobby, preview, reparto, subidas…) */
 body.mode-tv .tv-panel { max-height: none; min-height: 0; overscroll-behavior: contain; }
 body.mode-tv .tv-overlay { overscroll-behavior: contain; }
-/* En ventanas estrechas (<1100px) se recupera el scroll normal */
+/* En anchos estrechos la página SIGUE bloqueada: scrollea el shell por
+   dentro (nunca el documento) y las filas apiladas se autoimensionan. */
 @media (max-width: 1100px) {
-  body.mode-tv { overflow: auto; height: auto; }
-  body.mode-tv .tv-root { height: auto; min-height: 100vh; overflow: visible; }
+  body.mode-tv .tv-root { overflow-y: auto; }
+  body.mode-tv .tv-main { grid-template-rows: auto auto; }
   body.mode-tv .tv-screen { aspect-ratio: 16 / 9; }
 }
 
