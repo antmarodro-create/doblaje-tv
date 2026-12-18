@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { SessionRoom } from './session-do.js';
-import { getCatalog, getTrailers, pickClip, allClips } from './catalog.js';
+import { getCatalog, getTrailers, searchTrailers, addTrailer, pickClip, allClips } from './catalog.js';
 import { trackExt, trackKey } from './track.js';
 import { putBlob, getBlob, exists } from './store.js';
 
@@ -37,7 +37,27 @@ app.post('/api/sessions', async (c) => {
 app.get('/api/catalog', async (c) => c.json(await getCatalog(c.env)));
 
 // Tráilers de YouTube (embed oficial, sin descargas).
-app.get('/api/trailers', async (c) => c.json(await getTrailers(c.env)));
+// ?refresh=1 fuerza el refresco de TMDB (salta la caché de 5 min).
+app.get('/api/trailers', async (c) =>
+  c.json(await getTrailers(c.env, { force: c.req.query('refresh') === '1' }))
+);
+
+// Buscar película por título en TMDB → resultados con su tráiler es-ES.
+app.get('/api/trailers/search', async (c) => {
+  const q = String(c.req.query('q') || '').trim();
+  if (q.length < 2) return c.json({ results: [] });
+  return c.json(await searchTrailers(c.env, q));
+});
+
+// Añadir un tráiler buscado: oEmbed + guardado en KV.
+app.post('/api/trailers/add', async (c) => {
+  let body = null;
+  try {
+    body = await c.req.json();
+  } catch {}
+  const r = await addTrailer(c.env, body || {});
+  return c.json(r, r.status || 200);
+});
 
 // Selección automática de escena según el número de jugadores (misma regla que la DO).
 app.get('/api/catalog/pick', (c) => {

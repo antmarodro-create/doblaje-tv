@@ -81,6 +81,28 @@ async function main() {
   const pick = await (await fetch(`${BASE}/api/catalog/pick?n=3`)).json();
   assert(pick.clipId, `pick(3) → ${pick.clipId}`);
 
+  console.log('2b. Tráilers: lista, refresh y buscador');
+  const tr0 = await (await fetch(`${BASE}/api/trailers`)).json();
+  assert(tr0.trailers?.length >= 50, `tráilers base: ${tr0.trailers.length}`);
+  const trR = await (await fetch(`${BASE}/api/trailers?refresh=1`)).json();
+  assert(trR.trailers?.length >= 50, `refresh TMDB: ${trR.trailers.length}`);
+  const sr = await (await fetch(`${BASE}/api/trailers/search?q=shrek`)).json();
+  assert(sr.results?.length >= 1, `búsqueda «shrek»: ${(sr.results || []).length} resultados`);
+  const found = (sr.results || []).find((x) => x.youtubeId);
+  assert(found, 'algún resultado con tráiler es-ES');
+  const add = await fetch(`${BASE}/api/trailers/add`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(found)
+  });
+  const addJ = await add.json();
+  assert(add.ok && addJ.ok, `añadir tráiler (${addJ.error || (addJ.already ? 'ya estaba' : 'ok')})`);
+  const tr1 = await (await fetch(`${BASE}/api/trailers`)).json();
+  assert(
+    tr1.trailers.some((x) => x.youtubeId === found.youtubeId),
+    'añadido visible en la lista'
+  );
+
   console.log('3. WebSocket TV + jugador');
   const wsUrl = `${BASE.replace('http', 'ws')}/api/sessions/${code}/ws`;
   const tv = await wsOpen(wsUrl);

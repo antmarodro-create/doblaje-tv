@@ -58,14 +58,36 @@ export async function getCatalog(env) {
 
 // Catálogo de tráilers para YouTube: curado + tráilers en español de TMDB.
 // Embed oficial de YouTube (Ifame API); jamás se descarga el vídeo.
-export async function getTrailers(env) {
+// Tráilers añadidos desde el buscador por título (persistidos en KV).
+const EXTRAS_KEY = 'trailers:extra';
+
+async function loadExtras(env) {
+  try {
+    const raw = await env.RECORDINGS.get(EXTRAS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+// Regla del proyecto: solo YouTube, Trailer/Teaser y español (es-ES);
+// nada de «Latino» ni «Subtitulado».
+const isEsTrailer = (x) =>
+  x.site === 'YouTube' &&
+  (x.type === 'Trailer' || x.type === 'Teaser') &&
+  (x.iso_639_1 === 'es' || x.iso_639_1 === 'es-ES') &&
+  x.key &&
+  !/latino|subtitulad/i.test(x.name || '');
+
+export async function getTrailers(env, opts = {}) {
+  const force = !!opts.force;
   const curated = TRAILERS.map((t) => ({ ...t, source: 'youtube', lang: t.castellano ? 'es-ES' : 'es' }));
   let live = [];
   let liveError = null;
   if (env.TMDB_API_KEY) {
     try {
       const cache = (globalThis.__trailerCache ||= { at: 0, data: null });
-      if (!cache.data || Date.now() - cache.at > 5 * 60 * 1000) {
+      if (force || !cache.data || Date.now() - cache.at > 5 * 60 * 1000) {
         const out = [];
         for (const page of [1, 2]) {
           const r = await fetch(
@@ -78,13 +100,7 @@ export async function getTrailers(env) {
                 `https://api.themoviedb.org/3/movie/${m.id}/videos?api_key=${env.TMDB_API_KEY}&language=es-ES`
               );
               const vj = await vr.json();
-              const t = (vj.results || []).find(
-                (x) =>
-                  x.site === 'YouTube' &&
-                  (x.type === 'Trailer' || x.type === 'Teaser') &&
-                  (x.iso_639_1 === 'es' || x.iso_639_1 === 'es-ES') &&
-                  x.key
-              );
+              const t = (vj.results || []).find(isEsTrailer);
               if (t) {
                 out.push({
                   id: `tmdb-${m.id}-${t.key}`,
@@ -108,13 +124,101 @@ export async function getTrailers(env) {
       live = cache.data;
     } catch (e) {
       liveError = String(e);
+      live = globalThis.__trailerCache?.data || [];
     }
   }
+  const extras = await loadExtras(env);
   const seen = new Set();
-  const all = [...curated, ...live].filter((t) => {
+  const all = [...curated, ...extras, ...live].filter((t) => {
     if (seen.has(t.youtubeId)) return false;
     seen.add(t.youtubeId);
     return true;
   });
-  return { trailers: all, curatedOnly: !env.TMDB_API_KEY, liveError };
+  return { trailers: all, curatedOnly: !env.TMDB_API_KEY, liveError, extraCount: extras.length };
+}
+
+// Buscar película por título en TMDB → su tráiler oficial en español si existe.
+export async function searchTrailers(env, q) {
+  if (!env.TMDB_API_KEY) return { results: [], error: 'Sin TMDB_API_KEY' };
+  const out = [];
+  try {
+    const sr = await fetch(
+      `https://api.themoviedb.org/3/search/movie?api_key=${env.TMDB_API_KEY}&language=es-ES&include_adult=false&query=${encodeURIComponent(q)}`
+    );
+    const sj = await sr.json();
+    for (const m of (sj.results || []).slice(0, 6)) {
+      const item = {
+        id: `search-${m.id}`,
+        youtubeId: null,
+        title: `${m.title} — tráiler`,
+        movieTitle: m.title,
+        year: (m.release_date || '').slice(0, 4),
+        genre: '',
+        poster: m.poster_path ? `https://image.tmdb.org/t/p/w342${m.poster_path}` : null,
+        castellano: false,
+        lang: 'es'
+      };
+      try {
+        const vr = await fetch(
+          `https://api.themoviedb.org/3/movie/${m.id}/videos?api_key=${env.TMDB_API_KEY}&language=es-ES`
+        );
+        const vj = await vr.json();
+        const t = (vj.results || []).find(isEsTrailer);
+        if (t) {
+          item.id = `search-${m.id}-${t.key}`;
+          item.youtubeId = t.key;
+          item.castellano = t.iso_639_1 === 'es-ES';
+          item.lang = t.iso_639_1 || 'es';
+        }
+      } catch {}
+      out.push(item);
+    }
+  } catch (e) {
+    return { results: out, error: String(e) };
+  }
+  return { results: out };
+}
+
+// Añadir un tráiler buscado: se verifica con oEmbed (regla del proyecto)
+// y se persiste en KV para que aparezca en la lista de todos.
+export async function addTrailer(env, body) {
+  const youtubeId = String(body?.youtubeId || '');
+  if (!/^[A-Za-z0-9_-]{6,20}$/.test(youtubeId)) return { error: 'youtubeId inválido', status: 400 };
+  const movieTitle = String(body?.movieTitle || body?.title || '').trim().slice(0, 120);
+  if (!movieTitle) return { error: 'Falta el título de la película', status: 400 };
+  let oembed = null;
+  try {
+    const r = await fetch(
+      `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${youtubeId}`)}`
+    );
+    if (!r.ok) return { error: `El vídeo no existe en YouTube (oEmbed ${r.status})`, status: 400 };
+    oembed = await r.json();
+  } catch (e) {
+    return { error: `No se pudo verificar con oEmbed: ${e}`, status: 502 };
+  }
+  if (/latino|subtitulad/i.test(oembed.title || '')) {
+    return { error: 'Descartado: no es español de España', status: 400 };
+  }
+  const extras = await loadExtras(env);
+  const existing = extras.find((x) => x.youtubeId === youtubeId);
+  if (existing) return { ok: true, item: existing, total: extras.length, already: true };
+  const item = {
+    id: `extra-${youtubeId}`,
+    youtubeId,
+    title: String(body.title || `${movieTitle} — tráiler`).slice(0, 140),
+    movieTitle,
+    year: String(body.year || '').slice(0, 4),
+    genre: '',
+    poster:
+      typeof body.poster === 'string' && body.poster.startsWith('https://image.tmdb.org/')
+        ? body.poster
+        : null,
+    castellano: body.castellano === true,
+    lang: 'es-ES',
+    addedAt: Date.now()
+  };
+  extras.unshift(item);
+  const trimmed = extras.slice(0, 60);
+  await env.RECORDINGS.put(EXTRAS_KEY, JSON.stringify(trimmed));
+  return { ok: true, item, total: trimmed.length };
 }

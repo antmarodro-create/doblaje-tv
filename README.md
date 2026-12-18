@@ -47,6 +47,8 @@ sin turnos ni guion — todos a la vez, como un karaoke de verdad.
 - **Tráilers de YouTube**: curados en `src/worker/trailer-data.js` (verificados con oEmbed)
   + catálogo dinámico vía **TMDB** (`TMDB_API_KEY`, `language=es-ES`) con los tráilers
   oficiales de los estrenos. Cache de 5 min. Sin clave, funciona con los curados.
+  En el catálogo hay **buscador por título** (▶ Ver al momento / ➕ Añadir y guarda en KV)
+  y botón **⟳ Actualizar** que fuerza el refresco de TMDB al instante.
 - **Nada de scraping** de plataformas de streaming: solo embeds oficiales y contenido propio.
 
 ---

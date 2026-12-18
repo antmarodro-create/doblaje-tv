@@ -107,6 +107,15 @@ try {
   await tv.fill('#cat-search', '');
   await tv.waitForTimeout(300);
 
+  // Búsqueda por título en TMDB (debounce 600 ms + ida/vuelta al Worker)
+  await tv.fill('#cat-search', 'shrek');
+  await tv.waitForTimeout(2500);
+  const nRes = await tv.locator('.sr-card').count();
+  log(nRes >= 1, 'Buscador por título en TMDB', `${nRes} resultados`);
+  await shot(tv, 'tv-search.png');
+  await tv.fill('#cat-search', '');
+  await tv.waitForTimeout(900); // limpia resultados (query < 3 chars)
+
   // ── 4. Tráiler → preview de doblaje libre → reparto en el móvil ──
   await tv.locator('.yt-card').first().click();
   await tv.waitForSelector('.preview-bar', { timeout: 10000 });

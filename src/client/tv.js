@@ -12,6 +12,10 @@ export function mountTV(root) {
   let state = null;
   let catalog = null;
   let trailers = null;
+  let tmdbResults = null;
+  let tmdbQuery = '';
+  let searchSeq = 0;
+  let searchTimer = null;
   let overlayOpen = false;
   let finalPlayer = null;
   let scheduledStart = null;
@@ -964,9 +968,38 @@ export function mountTV(root) {
           <div class="btn-row">
             <input data-focus class="ov-search" id="cat-search" placeholder="🔍 Buscar película…" value="${esc(query || '')}" />
             <button data-focus class="btn gold" id="cat-auto">✨ Automática para ${n || '—'} jugador${n === 1 ? '' : 'es'}</button>
+            <button data-focus class="btn ghost" id="cat-refresh">⟳ Actualizar</button>
             <button data-focus class="btn ghost" id="cat-close">✖ Cerrar</button>
           </div>
         </header>
+
+        ${tmdbResults !== null
+          ? tmdbResults.length
+            ? `<h3 class="ov-sub">🔎 Encontrados por título — «${esc(tmdbQuery)}»</h3>
+        <div class="sr-grid">
+          ${tmdbResults
+            .map(
+              (r, i) => `
+            <article class="sr-card">
+              ${r.poster
+                ? `<img class="sr-poster" src="${esc(r.poster)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'" />`
+                : `<div class="sr-poster sr-empty">🎬</div>`}
+              <div class="sr-body">
+                <b>${esc(r.movieTitle)}</b>
+                <span class="muted">${esc(r.year || '')}${r.youtubeId ? '' : ' · sin tráiler en español'}</span>
+                ${r.youtubeId
+                  ? `<div class="tmdb-actions">
+                  <button data-focus class="btn small gold" data-sr-ver="${i}">▶ Ver</button>
+                  <button data-focus class="btn small" data-sr-add="${i}">➕ Añadir</button>
+                </div>`
+                  : ''}
+              </div>
+            </article>`
+            )
+            .join('')}
+        </div>`
+            : `<p class="hint">Sin resultados para «${esc(tmdbQuery)}» (prueba con otro título).</p>`
+          : ''}
 
         ${movies.length
           ? `<h3 class="ov-sub">🎬 Escenas con guión — doblaje por turnos</h3>
@@ -1045,6 +1078,63 @@ export function mountTV(root) {
       const s = qs('#cat-search');
       s.focus();
       s.setSelectionRange(v.length, v.length);
+      // Búsqueda por título en TMDB (además del filtro local), con debounce.
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(doTmdbSearch, 600);
+    };
+    search.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        clearTimeout(searchTimer);
+        doTmdbSearch();
+      }
+    };
+
+    async function doTmdbSearch() {
+      const el = qs('#cat-search');
+      if (!el || !overlayOpen) return;
+      const q = el.value.trim();
+      if (q.length < 3) {
+        if (tmdbResults !== null) {
+          tmdbResults = null;
+          tmdbQuery = '';
+          renderCatalog(el.value);
+        }
+        return;
+      }
+      const seq = ++searchSeq;
+      try {
+        const res = await getJSON('/api/trailers/search?q=' + encodeURIComponent(q));
+        if (seq !== searchSeq || !overlayOpen) return;
+        tmdbQuery = q;
+        tmdbResults = res.results || [];
+        const cur = qs('#cat-search');
+        const v = cur ? cur.value : q;
+        renderCatalog(v);
+        const s = qs('#cat-search');
+        if (s) {
+          s.focus();
+          s.setSelectionRange(v.length, v.length);
+        }
+      } catch {}
+    }
+
+    qs('#cat-refresh').onclick = async () => {
+      const btn = qs('#cat-refresh');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⟳ Actualizando…';
+      }
+      try {
+        const res = await getJSON('/api/trailers?refresh=1');
+        trailers = res;
+        toast(`✅ Catálogo actualizado: ${res.trailers.length} tráilers`);
+      } catch (e) {
+        toast('No se pudo actualizar (' + e.message + ')', 'err');
+      }
+      if (overlayOpen) {
+        const v = qs('#cat-search') ? qs('#cat-search').value : '';
+        renderCatalog(v);
+      }
     };
     overlay.querySelectorAll('[data-clip]').forEach((b) => {
       b.onclick = () => {
@@ -1069,6 +1159,60 @@ export function mountTV(root) {
             castellano: b.getAttribute('data-ytcast') === '1'
           }
         });
+      };
+    });
+
+    // Resultados del buscador por título: ▶ Ver (lo reproduce ya)
+    // y ➕ Añadir (lo verifica con oEmbed y lo guarda para todos).
+    overlay.querySelectorAll('[data-sr-ver]').forEach((b) => {
+      b.onclick = () => {
+        const r = tmdbResults && tmdbResults[+b.getAttribute('data-sr-ver')];
+        if (!r || !r.youtubeId) return;
+        closeCatalog();
+        conn.send({
+          t: 'phase',
+          phase: 'preview',
+          clip: {
+            id: 'yt-' + r.youtubeId,
+            source: 'youtube',
+            youtubeId: r.youtubeId,
+            title: r.title,
+            movieTitle: r.movieTitle,
+            castellano: !!r.castellano
+          }
+        });
+      };
+    });
+    overlay.querySelectorAll('[data-sr-add]').forEach((b) => {
+      b.onclick = async () => {
+        const idx = +b.getAttribute('data-sr-add');
+        const r = tmdbResults && tmdbResults[idx];
+        if (!r || !r.youtubeId) return;
+        b.disabled = true;
+        b.textContent = '⏳ Añadiendo…';
+        try {
+          const resp = await fetch('/api/trailers/add', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(r)
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) throw new Error(data.error || String(resp.status));
+          if (trailers && !trailers.trailers.some((x) => x.youtubeId === r.youtubeId)) {
+            trailers.trailers.unshift(data.item || r);
+          }
+          tmdbResults = tmdbResults.filter((x) => x.youtubeId !== r.youtubeId);
+          if (!tmdbResults.length) tmdbResults = null;
+          toast(`➕ Añadido: ${r.movieTitle} — ya sale en la lista`);
+          if (overlayOpen) {
+            const v = qs('#cat-search') ? qs('#cat-search').value : '';
+            renderCatalog(v);
+          }
+        } catch (e) {
+          toast('No se pudo añadir: ' + e.message, 'err');
+          b.disabled = false;
+          b.textContent = '➕ Añadir';
+        }
       };
     });
   }
