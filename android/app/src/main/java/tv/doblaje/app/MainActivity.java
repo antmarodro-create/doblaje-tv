@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
 import android.view.WindowManager;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -31,6 +32,10 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         web = new WebView(this);
+        // Render por software en el WebView: en varios Fire TV el compósitor
+        // GPU no dibuja los frames de vídeo (audio sí suena, imagen en negro).
+        // Con la capa por software los frames se rasterizan en CPU y se ven.
+        web.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         setContentView(web);
 
         WebSettings s = web.getSettings();

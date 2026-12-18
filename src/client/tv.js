@@ -53,6 +53,7 @@ export function mountTV(root) {
         <section class="tv-panel" id="tv-panel"></section>
       </main>
       <div class="tv-overlay hidden" id="tv-overlay"></div>
+      <span class="vp-debug" id="vp-debug"></span>
     </div>`;
 
   const video = qs('#tv-video');
@@ -91,12 +92,19 @@ export function mountTV(root) {
   const updateVidDebug = () => {
     if (!vidDebug) return;
     const r = video.getBoundingClientRect();
+    const holder = qs('.yt-holder');
+    const hr = holder ? holder.getBoundingClientRect() : null;
     vidDebug.hidden = false;
     vidDebug.textContent =
-      `▶${video.currentTime.toFixed(1)} rs${video.readyState} ${Math.round(r.width)}×${Math.round(r.height)}` +
-      `${video.paused ? ' ⏸' : ''}${video.error ? ' e' + video.error.code : ''}` +
+      (isYT() && hr
+        ? `YT ${Math.round(hr.width)}×${Math.round(hr.height)}`
+        : `▶${video.currentTime.toFixed(1)} rs${video.readyState} ${Math.round(r.width)}×${Math.round(r.height)}` +
+          `${video.paused ? ' ⏸' : ''}${video.error ? ' e' + video.error.code : ''}`) +
       ` v:${vocal ? (vocal.ready ? 'ok' : '…') + '/' + (vocal.ctx ? vocal.ctx.state : '?') : 'sin'}`;
   };
+  // Ticker: el badge se actualiza aunque el clip sea de YouTube (sin eventos
+  // de <video>) para que siempre se pueda leer en una foto de la TV.
+  setInterval(updateVidDebug, 1000);
   video.addEventListener('timeupdate', updateVidDebug);
   video.addEventListener('loadeddata', updateVidDebug);
   video.addEventListener('error', updateVidDebug);
@@ -125,6 +133,18 @@ export function mountTV(root) {
   });
 
   boot();
+
+  // Strip de diagnóstico: viewport CSS, densidad, fase y layout (1col/2col).
+  function updateVpDebug() {
+    const el = qs('#vp-debug');
+    if (!el) return;
+    const dpr = Math.round((window.devicePixelRatio || 1) * 100) / 100;
+    const cols = getComputedStyle(qs('.tv-main')).gridTemplateColumns.split(' ').length;
+    el.textContent = `vw:${window.innerWidth}×${window.innerHeight} dpr:${dpr} · ${state?.phase || '—'} · ${cols}col`;
+  }
+  window.addEventListener('resize', updateVpDebug);
+  setInterval(updateVpDebug, 2000);
+  updateVpDebug();
 
   // ── Pantalla completa en la tele ──
   // Se intenta al cargar (algunos TV browsers lo permiten sin gesto) y se
@@ -370,6 +390,7 @@ export function mountTV(root) {
     // Layout por fase: el lobby va a ancho completo (sin columna de vídeo).
     const tvRoot = qs('.tv-root');
     if (tvRoot) tvRoot.dataset.phase = state.phase || 'lobby';
+    updateVpDebug();
 
     if (changed) {
       lastFocusId = document.activeElement?.id || null;
