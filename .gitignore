@@ -13,3 +13,4 @@ android/build/
 local.properties
 *.apk
 !DoblajeTV-firetv.apk
+.dev.vars

@@ -168,5 +168,191 @@ export const MOVIES = [
         ]
       }
     ]
+  },
+  {
+    "id": "mercado-toledo",
+    "title": "El Mercado de Toledo",
+    "year": 2026,
+    "genre": "Comedia",
+    "synopsis": "La Inspectora del Mercado llega a mediodía: mermeladas al sol, quesos con carácter y un niño con el estómago de un héroe.",
+    "backdrop": "/media/backdrops/mercado.jpg",
+    "demo": true,
+    "clips": [
+      {
+        "id": "mercado-inspectora",
+        "title": "Escena 1 — La inspectora llega a las seis",
+        "minPlayers": 2,
+        "maxPlayers": 4,
+        "durationSec": 58,
+        "video": "/media/clips/mercado-inspectora.mp4",
+        "roles": [
+          {
+            "id": "rebeca",
+            "name": "Rebeca",
+            "color": "#f77f00",
+            "lines": [
+              {
+                "t": 2,
+                "d": 12.59,
+                "text": "¡Señores, se acerca el mejor día del año! Hoy llega la Inspectora del Mercado y mi puesto de mermeladas tiene que estar impecable. Manolo, esconde esos quesos que huelen a victoria."
+              },
+              {
+                "t": 42,
+                "d": 13.45,
+                "text": "Primero el puesto, Nico, y después el héroe. ¡Que entre la Inspectora! Rebeca al mando, Manolo con el queso y Nico... con la boca cerrada. ¡Por lo menos durante cinco minutos!"
+              }
+            ]
+          },
+          {
+            "id": "manolo",
+            "name": "Tío Manolo",
+            "color": "#2a9d8f",
+            "lines": [
+              {
+                "t": 15.5,
+                "d": 14.1,
+                "text": "¿Esconder los quesos? ¡Jamás! Este curado tiene veinte años y un carácter de roca. Si la Inspectora lo prueba, nos dará la medalla... o nos multará por ser demasiado buenos."
+              }
+            ]
+          },
+          {
+            "id": "nico",
+            "name": "Nico",
+            "color": "#e63946",
+            "lines": [
+              {
+                "t": 30.5,
+                "d": 10.29,
+                "text": "¡Yo, yo quiero probarlo todo! Dame un bocadillo de queso con mermelada, con chocolate y, si hay, con helado. Mi mamá dice que tengo el estómago de un héroe."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rescate-teide",
+    "title": "Rescate en el Teide",
+    "year": 2026,
+    "genre": "Aventuras",
+    "synopsis": "Viento de sesenta, niebla cerrada y un excursionista perdido: la capitana, un montañero terco y un dron con exceso de avisos.",
+    "backdrop": "/media/backdrops/montana.jpg",
+    "demo": true,
+    "clips": [
+      {
+        "id": "teide-niebla",
+        "title": "Escena 1 — La niebla se lo traga",
+        "minPlayers": 2,
+        "maxPlayers": 6,
+        "durationSec": 57,
+        "video": "/media/clips/teide-niebla.mp4",
+        "roles": [
+          {
+            "id": "nora",
+            "name": "Capitana Nora",
+            "color": "#4cc9f0",
+            "lines": [
+              {
+                "t": 2,
+                "d": 13.57,
+                "text": "DR-7, confírmame la posición del excursionista. Viento de sesenta, niebla cerrada y la última señal llegó hace veinte minutos. Necesito un corredor hasta la cima, ahora mismo."
+              },
+              {
+                "t": 41,
+                "d": 13.62,
+                "text": "Gui, abre paso; DR-7, guarda batería para el último minuto. Yo bajo con la cuerda. Si el excursionista responde, lo sacamos antes de que la niebla se lo trague. ¡Vamos!"
+              }
+            ]
+          },
+          {
+            "id": "gui",
+            "name": "Gui",
+            "color": "#80ed99",
+            "lines": [
+              {
+                "t": 16.5,
+                "d": 12.78,
+                "text": "Capitana, por aquí no pasa ni un gato. Hay hielo, hay roca suelta y hay un agujero que juraría que se movió. Sígueme por la cresta, pero pisa donde yo piso."
+              }
+            ]
+          },
+          {
+            "id": "dr7",
+            "name": "DR-7",
+            "color": "#ffb703",
+            "lines": [
+              {
+                "t": 30,
+                "d": 9.879999999999999,
+                "text": "Aviso: autonomía doce por ciento, rotor izquierdo tembloroso y un pájaro muy mal educado en mi camino. Sugiero rapidez, suerte y, si es posible, un pájaro más amable."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "abuela-robot",
+    "title": "La Abuela y el Robot",
+    "year": 2026,
+    "genre": "Fantástico",
+    "synopsis": "La abuela Carmen intenta enseñar a recetas a Botsito, un servicio domástico que celebra los guisos con pitidos y fía el gato con lejía.",
+    "backdrop": "/media/backdrops/cocina.jpg",
+    "demo": true,
+    "clips": [
+      {
+        "id": "cocina-porras",
+        "title": "Escena 1 — Las porras de la abuela",
+        "minPlayers": 2,
+        "maxPlayers": 4,
+        "durationSec": 58,
+        "video": "/media/clips/cocina-porras.mp4",
+        "roles": [
+          {
+            "id": "abuela",
+            "name": "Abuela Carmen",
+            "color": "#ff70a6",
+            "lines": [
+              {
+                "t": 2,
+                "d": 15.28,
+                "text": "Botsito, ven aquí, cariño. Otra vez has lavado la ropa con lejía y el gato sale blanco de patas. En esta cocina mandan las recetas de mi madre, ¿me oyes? ¡Las de porras!"
+              },
+              {
+                "t": 42,
+                "d": 13.24,
+                "text": "¡Venga, trato hecho! Javi trae la harina, Botsito vigila el fuego y yo mando. Que no se entere nadie de que en esta cocina manda una máquina... ¡ni de que ayudo yo!"
+              }
+            ]
+          },
+          {
+            "id": "robot",
+            "name": "Botsito",
+            "color": "#90e0ef",
+            "lines": [
+              {
+                "t": 18,
+                "d": 11.25,
+                "text": "Corregido: lejía al cero, gato en observación y recetas indexadas. Aviso: el guiso lleva cuarenta y dos minutos burbujeando. Si sigue así, procederé a celebrarlo con un pitido de victoria."
+              }
+            ]
+          },
+          {
+            "id": "javi",
+            "name": "Javi",
+            "color": "#ffd60a",
+            "lines": [
+              {
+                "t": 30,
+                "d": 10.62,
+                "text": "¡Abuela, el robot canta! Botsito, enséñame a hacer las porras. Si me lo enseñas, te enseño yo a no fundirte cuando te enchufes en la ventana del salón."
+              }
+            ]
+          }
+        ]
+      }
+    ]
   }
 ];
