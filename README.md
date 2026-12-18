@@ -19,16 +19,25 @@ Workers KV para grabaciones (tier gratis, **sin tarjeta**, borrado automático a
 3. La TV **elige la escena según el nº de jugadores** (o el anfitrión la elige del catálogo).
 4. **Preview**: la escena se ve con el audio original (es-ES) — se puede repetir las veces que quiera.
 5. **Reparto**: cada móvil recibe un personaje y sus líneas, con el turno resaltado.
-6. **¡Grabando!**: la TV pone la escena **sin diálogo original** y cada móvil graba su voz.
+6. **¡Grabando!**: la TV pone la escena **a pantalla completa** y cada móvil graba su voz.
+   Encima del vídeo hay controles: **⏸ Pausa / ▶ Reanudar / ⏹ Parar** y el regulador
+   de música de fondo. (La pausa congela la imagen; los móviles siguen grabando el
+   tono de sala para que la mezcla final quede sincronizada.)
    Al terminar el clip, **cada móvil sube su pista automáticamente**.
 7. **Resultado**: la TV mezcla todas las voces sobre la escena y la proyecta.
 8. La sesión queda guardada: se puede volver a ver en `/watch?c=XXXX`.
+
+**Botón «atrás» del mando**: retrocede paso a paso (cierra el catálogo, vuelve de
+fase…) y solo en el menú principal pregunta **«¿Salir de la aplicación?»**.
 
 ### 🎬 Modo tráiler (doblaje libre)
 
 Además de las escenas con guion, el catálogo incluye **tráilers de YouTube** (embeds
 oficiales, sin descargas): cada jugador elige tráiler en la TV y **dobla cuando quiera**,
-sin turnos ni guion — todos a la vez, como un karaoke de verdad.
+todos a la vez, como un karaoke de verdad. Si el tráiler tiene **subtítulos en español**,
+los móviles reciben el **guión del tráiler** (línea a línea, con la actual resaltada
+en directo) — `scripts/fetch-captions.py` los descarga al catálogo (25/51 curados
+tienen guion en es; el resto no ofrece pistas en español).
 
 ### 🎵 Regla de audio (importante)
 

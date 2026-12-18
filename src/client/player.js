@@ -118,7 +118,21 @@ export function mountPlayer(root) {
   }
 
   const nowTv = () => Date.now() + clockOffset;
-  const clipTime = () => (state?.clipStart ? (nowTv() - state.clipStart) / 1000 : 0);
+  // Segundos de pausa acumulados (la TV congela el vídeo; el reloj del móvil
+  // sigue corriendo) para que progreso y líneas coincidan con la imagen.
+  function pausedSec() {
+    if (!state?.clipStart || !state.pauses?.length) return 0;
+    const now = (nowTv() - state.clipStart) / 1000;
+    let acc = 0;
+    for (const p of state.pauses) {
+      if (p.e != null) acc += Math.max(0, p.e - p.s);
+      else acc += Math.max(0, now - p.s);
+    }
+    return acc;
+  }
+  const clipTime = () =>
+    state?.clipStart ? Math.max(-60, (nowTv() - state.clipStart) / 1000 - pausedSec()) : 0;
+  const isPaused = () => !!state?.paused || (state?.pauses || []).some((p) => p.e == null);
 
   function myPlayer() {
     if (!conn || !state) return null;
@@ -234,6 +248,8 @@ export function mountPlayer(root) {
   }
 
   function renderFreeScript() {
+    const caps = state.clip?.caption;
+    const hasScript = Array.isArray(caps) && caps.length > 0;
     shell.innerHTML = `
       <div class="script-card card free" style="--c:#4cc9f0">
         <div class="char-head">
@@ -245,7 +261,13 @@ export function mountPlayer(root) {
           </div>
         </div>
         <div class="mic-badge ok">🎙 Micrófono listo</div>
-        <p class="hint">No hay guión: durante el clip dobla <b>cuando quieras</b>, en solapamiento con los demás. En la TV sonará la música de fondo y la voz guía a bajo volumen.</p>
+        ${hasScript
+          ? `<h2 class="script-title">📜 Guión del tráiler</h2>
+        <ol class="script-lines">
+          ${caps.map((l) => `<li><span class="t">${fmtTime(l.t)}</span><span class="txt">${esc(l.text)}</span></li>`).join('')}
+        </ol>
+        <p class="hint">Lee la línea que aparezca <b>resaltada</b> en la TV (también la verás aquí en directo). Puedes doblar cuando quieras, en solapamiento con los demás.</p>`
+          : `<p class="hint">No hay guión disponible para este tráiler: durante el clip dobla <b>cuando quieras</b>, en solapamiento con los demás. En la TV sonará la música de fondo y la voz guía a bajo volumen.</p>`}
         <ul class="chips center">
           ${state.players.map((p) => `<li class="chip on">${esc(p.name)}</li>`).join('')}
         </ul>
@@ -259,17 +281,53 @@ export function mountPlayer(root) {
       const free = !!(state.clip && (state.clip.free || state.clip.source === 'youtube'));
       shell.innerHTML = `
         <div class="play-card${free ? ' free' : ''}">
-          <div class="p-top"><span class="rec-badge"><span class="rec-dot"></span> GRABANDO</span><span id="p-time" class="np-time">0:00</span></div>
+          <div class="p-top"><span class="rec-badge"><span class="rec-dot"></span> GRABANDO</span><span class="pause-chip hidden" id="p-paused">⏸ PAUSADO</span><span id="p-time" class="np-time">0:00</span></div>
           <div class="countdown hidden" id="p-count">3</div>
           <div class="turn-banner ${free ? '' : 'hidden'}" id="p-banner">${free ? '¡DOBLA CUANDO QUIERAS!' : '¡TE TOCA DOBLAR!'}</div>
           <div class="current-line" id="p-line">${free ? 'Dobla encima de la música…' : 'Prepárate…'}</div>
           <div class="who" id="p-who"></div>
           <div class="np-progress"><div class="np-bar" id="p-bar" style="width:0%"></div></div>
-          <div class="mic-badge rec">🎙 Grabando tu voz</div>
+          <div class="mic-badge rec" id="p-recstatus">🎙 Grabando tu voz</div>
         </div>`;
       renderPhase._sig = null;
     }
     // el loop de UI se encarga del resto
+  }
+
+  // Estado REAL del micrófono/grabación en pantalla (nunca en silencio).
+  let _recTxt = '';
+  function updateRecStatus() {
+    const el = qs('#p-recstatus');
+    if (!el) return;
+    const st = window.__rec?.state;
+    const track = stream?.getAudioTracks?.()[0];
+    let cls = 'mic-badge';
+    let txt = '🎙 Micrófono listo';
+    if (!stream) {
+      cls = 'mic-badge err';
+      txt = '❌ Sin micrófono: sal y vuelve a entrar permitiendo el acceso';
+    } else if (track && track.readyState !== 'live') {
+      cls = 'mic-badge err';
+      txt = '❌ Micrófono cortado (¿pantalla bloqueada?) — mantén la pantalla encendida';
+    } else if (st === 'error') {
+      cls = 'mic-badge err';
+      txt = '⚠️ No se pudo grabar: ' + (window.__rec?.msg || 'error desconocido');
+    } else if (st === 'recording') {
+      cls = 'mic-badge rec';
+      txt = '🎙 Grabando tu voz';
+    } else if (st === 'scheduled') {
+      cls = 'mic-badge idle';
+      txt = '⏳ Grabación preparada — empieza en unos segundos';
+    } else if (st === 'stopped') {
+      cls = 'mic-badge ok';
+      txt = '✅ Grabación detenida';
+    }
+    const key = cls + '|' + txt;
+    if (key !== _recTxt) {
+      _recTxt = key;
+      el.className = cls;
+      el.textContent = txt;
+    }
   }
 
   function renderCollecting() {
@@ -347,7 +405,16 @@ export function mountPlayer(root) {
   }
 
   function startRecording() {
-    if (recorder || !stream || !state?.clipStart) return;
+    if (recorder) return;
+    if (!state?.clipStart) return;
+    if (!stream) {
+      window.__rec = { state: 'no-mic' };
+      updateRecStatus();
+      toast('🎙 No hay micrófono: permite el acceso en el navegador', 'err');
+      return;
+    }
+    window.__rec = { state: 'scheduled' };
+    updateRecStatus();
     const delay = Math.max(0, state.clipStart - nowTv());
     clearTimeout(scheduleTimer);
     scheduleTimer = setTimeout(() => {
@@ -358,17 +425,27 @@ export function mountPlayer(root) {
         recorder.ondataavailable = (e) => e.data && chunks.push(e.data);
         recorder.onstart = () => {
           recStartClipTime = clipTime();
+          window.__rec = { state: 'recording' };
+          updateRecStatus();
+        };
+        recorder.onerror = (e) => {
+          window.__rec = { state: 'error', msg: (e.error && e.error.name) || 'MediaRecorder' };
+          updateRecStatus();
         };
         recorder.onstop = () => {
           const type = (recorder.mimeType || mime || 'audio/webm').split(';')[0];
           pendingBlob = new Blob(chunks, { type });
+          window.__rec = { state: 'stopped' };
           recorder = null;
+          updateRecStatus();
           // Subida automática al terminar el clip
           if (state?.phase === 'collecting' || state?.phase === 'final') uploadBlob(pendingBlob);
         };
         recorder.start(1000);
       } catch (e) {
         console.error('recorder', e);
+        window.__rec = { state: 'error', msg: String(e && e.message || e) };
+        updateRecStatus();
         toast('No se pudo iniciar la grabación', 'err');
       }
     }, delay);
@@ -431,6 +508,11 @@ export function mountPlayer(root) {
       const dur = state.clip?.durationSec || 0;
       const free = !!(state.clip && (state.clip.free || state.clip.source === 'youtube'));
 
+      // Pausa en la TV → cartel en el móvil (la grabación sigue viva).
+      const pc = qs('#p-paused');
+      if (pc) pc.classList.toggle('hidden', !isPaused());
+      updateRecStatus();
+
       const count = qs('#p-count');
       if (count) {
         if (ct < 0) {
@@ -449,6 +531,13 @@ export function mountPlayer(root) {
       if (free) {
         const banner = qs('#p-banner');
         if (banner) banner.classList.remove('hidden');
+        // Guión del tráiler (subtítulos): la línea que toca leer ahora.
+        const caps = state.clip?.caption;
+        const lineEl = qs('#p-line');
+        if (lineEl && caps?.length) {
+          const l = caps.find((c) => ct >= c.t && ct < c.t + c.d);
+          lineEl.textContent = l ? l.text : '…';
+        }
         return;
       }
 

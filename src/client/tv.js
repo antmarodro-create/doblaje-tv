@@ -551,6 +551,7 @@ export function mountTV(root) {
       playersByRole.set(t.roleIndex, arr);
     }
     let sources = [];
+    let pauseTimers = [];
     const startAll = () => {
       sources.forEach((s) => {
         try {
@@ -601,6 +602,15 @@ export function mountTV(root) {
         });
         startAll();
         startClock();
+        // Pausas grabadas en directo: congelar el bed de YT en sus instantes
+        // (las pistas de los móviles siguen sonando, como en directo).
+        for (const t of pauseTimers) clearTimeout(t);
+        pauseTimers = [];
+        for (const p of clip?.pauses || []) {
+          if (p.e == null || p.e <= p.s) continue;
+          pauseTimers.push(setTimeout(() => { try { yt.pause(); } catch {} }, Math.max(0, p.s) * 1000));
+          pauseTimers.push(setTimeout(() => { try { yt.play(); } catch {} }, p.e * 1000));
+        }
       },
       pause() {
         yt.pause();
@@ -614,6 +624,8 @@ export function mountTV(root) {
       },
       stop() {
         stopClock();
+        for (const t of pauseTimers) clearTimeout(t);
+        pauseTimers = [];
         sources.forEach((s) => {
           try {
             s.stop();
@@ -831,27 +843,55 @@ export function mountTV(root) {
           <span class="rec-badge"><span class="rec-dot"></span> GRABANDO</span>
           <h2>${esc(state.clip?.title || '')}</h2>
         </div>
-        <label class="vol-row" data-focus-wrap>
-          <span>🎵 Música de fondo</span>
-          <input type="range" id="np-vol" min="0" max="100" value="${bedVol}" />
-          <b id="np-vol-val">${bedVol}%</b>
-        </label>
         <div class="np-progress"><div class="np-bar" id="np-bar" style="width:0%"></div></div>
         <span class="np-time" id="np-time">0:00</span>
         <p class="hint">${free
-          ? '📺 Trailer de YouTube con voz guía al <b id="np-vol-hint">' + bedVol + '%</b>: se escucha música y ambiente a bajo volumen. Los móviles doblan en libre.'
+          ? '📺 Trailer de YouTube con voz guía al ' + bedVol + '%: se escucha música y ambiente a bajo volumen. Los móviles doblan en libre con su guion.'
           : '🎵 Música y ambiente conservados; el diálogo original cancelado en tiempo real. Las voces se graban en cada móvil.'}</p>
       </div>`;
+  }
 
+  // Controles SOBRE el vídeo durante la grabación (pausa / parar / volumen).
+  function bindTransport() {
+    const pauseBtn = qs('#t-pause');
+    const stopBtn = qs('#t-stop');
     const vol = qs('#np-vol');
-    vol.oninput = () => {
-      bedVol = Number(vol.value);
-      qs('#np-vol-val').textContent = bedVol + '%';
-      if (isYT()) {
-        if (yt && state.phase === 'playing') yt.setVolume(bedVol);
-      } else if (vocal && vocal.ready) {
-        vocal.setLevel(bedVol / 100);
+    if (vol) {
+      vol.oninput = () => {
+        bedVol = Number(vol.value);
+        const val = qs('#np-vol-val');
+        if (val) val.textContent = bedVol + '%';
+        if (isYT()) {
+          if (yt && state.phase === 'playing') yt.setVolume(bedVol);
+        } else if (vocal && vocal.ready) {
+          vocal.setLevel(bedVol / 100);
+        }
+      };
+    }
+    if (!pauseBtn || !stopBtn) return;
+    const pausedNow = () => !!state?.paused || (state?.pauses || []).some((p) => p.e == null);
+    pauseBtn.textContent = pausedNow() ? '▶ Reanudar' : '⏸ Pausa';
+    pauseBtn.onclick = () => {
+      const ct = isYT() ? yt?.getCurrentTime?.() || 0 : video.currentTime;
+      if (pausedNow()) {
+        conn.send({ t: 'resume', ct });
+        if (isYT()) yt && yt.play();
+        else video.play().catch(() => {});
+        vocal && vocal.resume();
+      } else {
+        conn.send({ t: 'pause', ct });
+        if (isYT()) yt && yt.pause();
+        else video.pause();
       }
+      setTimeout(() => {
+        const p = qs('#t-pause');
+        if (p) p.textContent = pausedNow() ? '▶ Reanudar' : '⏸ Pausa';
+      }, 250);
+    };
+    stopBtn.onclick = () => {
+      endedSent = true;
+      conn.send({ t: 'record-end' });
+      toast('⏹ Grabación detenida — subiendo las voces…');
     };
   }
 
@@ -959,8 +999,19 @@ export function mountTV(root) {
     if (phase === 'playing') {
       hud.innerHTML = `
         <div class="hud-top"><span class="rec-badge"><span class="rec-dot"></span> GRABANDO</span>${isYT() ? '<span class="badge">📺 YouTube · guía ' + bedVol + '%</span>' : '<span class="badge live">🎵 sin diálogo original</span>'}</div>
+        <div class="hud-paused hidden" id="hud-paused">⏸ PAUSADO</div>
         <div class="countdown hidden" id="hud-count"></div>
-        <div class="hud-caption hidden" id="hud-caption"></div>`;
+        <div class="hud-caption hidden" id="hud-caption"></div>
+        <div class="tv-transport" id="tv-transport">
+          <button data-focus class="btn tp" id="t-pause">⏸ Pausa</button>
+          <button data-focus class="btn tp danger" id="t-stop">⏹ Parar</button>
+          <label class="vol-row tp-vol" data-focus-wrap>
+            <span>🎵</span>
+            <input type="range" id="np-vol" min="0" max="100" value="${bedVol}" />
+            <b id="np-vol-val">${bedVol}%</b>
+          </label>
+        </div>`;
+      bindTransport();
     } else if (phase === 'final') {
       hud.innerHTML = `<div class="hud-caption hidden" id="hud-caption"></div>
         <div class="hud-bottom"><div class="np-progress"><div class="np-bar" id="hud-bar" style="width:0%"></div></div><span class="np-time" id="hud-time"></span></div>`;
@@ -979,7 +1030,16 @@ export function mountTV(root) {
 
   // Cuenta atrás + cartel de turno durante la grabación.
   setInterval(() => {
-    if (!state || state.phase !== 'playing' || !state.clipStart) return;
+    if (!state || state.phase !== 'playing') return;
+    // Pausa activa → cartel grande + etiqueta del botón al día.
+    const paused = !!state.paused || (state.pauses || []).some((p) => p.e == null);
+    const hp = qs('#hud-paused');
+    if (hp) hp.classList.toggle('hidden', !paused);
+    const tp = qs('#t-pause');
+    if (tp && tp.textContent !== (paused ? '▶ Reanudar' : '⏸ Pausa')) {
+      tp.textContent = paused ? '▶ Reanudar' : '⏸ Pausa';
+    }
+    if (!state.clipStart) return;
     const count = qs('#hud-count');
     if (!count) return;
     const left = state.clipStart - Date.now();
@@ -991,8 +1051,17 @@ export function mountTV(root) {
       const cap = qs('#hud-caption');
       if (!cap) return;
       if (state.clip?.free || !state.clip?.roles?.length) {
-        // doblaje libre: sin líneas, solo indicación
-        cap.innerHTML = `<span class="cap-name" style="color:#f5c542">DOBLAJE LIBRE</span><span class="cap-text">¡Los móviles están grabando!</span>`;
+        // doblaje libre: líneas del guion (subtítulos) si las hay
+        const caps = state.clip?.caption;
+        let text = '¡Los móviles están grabando!';
+        let label = 'DOBLAJE LIBRE';
+        if (caps?.length) {
+          label = 'GUIÓN';
+          const ct = currentClipTime();
+          const l = ct != null && caps.find((c) => ct >= c.t && ct < c.t + c.d);
+          if (l) text = l.text;
+        }
+        cap.innerHTML = `<span class="cap-name" style="color:#f5c542">${label}</span><span class="cap-text">${esc(text)}</span>`;
         cap.classList.remove('hidden');
         return;
       }
@@ -1036,6 +1105,39 @@ export function mountTV(root) {
     overlay.classList.add('hidden');
     overlay.innerHTML = '';
   }
+
+  // Botón «atrás» del mando de la TV (lo llama el APK por JS bridge).
+  // 'handled' = dio un paso atrás dentro de la app · 'root' = menú principal
+  // (el APK entonces pregunta si quiere salir de la aplicación).
+  window.__tvBack = () => {
+    try {
+      if (overlayOpen) {
+        closeCatalog();
+        return 'handled';
+      }
+      const ph = state?.phase || 'lobby';
+      if (ph === 'lobby') return 'root';
+      if (!conn) return 'root';
+      if (ph === 'preview') {
+        conn.send({ t: 'phase', phase: 'lobby' });
+        return 'handled';
+      }
+      if (ph === 'scripts') {
+        if (state.clip?.source === 'youtube') conn.send({ t: 'phase', phase: 'preview', clip: state.clip });
+        else if (state.clip) conn.send({ t: 'phase', phase: 'preview', clipId: state.clip.id });
+        return 'handled';
+      }
+      if (ph === 'final') {
+        conn.send({ t: 'phase', phase: 'lobby' });
+        return 'handled';
+      }
+      // playing / collecting: no se abandona a medias
+      toast(ph === 'playing' ? 'Grabación en marcha: usa ⏸ Pausa o ⏹ Parar' : 'Esperando a que suban las voces…');
+      return 'handled';
+    } catch {
+      return 'root';
+    }
+  };
 
   function renderCatalog(query) {
     const n = state.players.filter((p) => p.connected).length || state.players.length;
@@ -1228,9 +1330,16 @@ export function mountTV(root) {
       };
     });
     overlay.querySelectorAll('[data-ytid]').forEach((b) => {
-      b.onclick = () => {
+      b.onclick = async () => {
         const ytId = b.getAttribute('data-ytid');
         closeCatalog();
+        // Guión del tráiler (subtítulos en español) para los móviles.
+        let caption = null;
+        try {
+          const r = await fetch('/api/captions/' + encodeURIComponent(ytId));
+          const j = await r.json();
+          if (Array.isArray(j.lines) && j.lines.length) caption = j.lines;
+        } catch {}
         conn.send({
           t: 'phase',
           phase: 'preview',
@@ -1240,7 +1349,8 @@ export function mountTV(root) {
             youtubeId: ytId,
             title: b.getAttribute('data-yttitle'),
             movieTitle: b.getAttribute('data-ytmovie'),
-            castellano: b.getAttribute('data-ytcast') === '1'
+            castellano: b.getAttribute('data-ytcast') === '1',
+            caption
           }
         });
       };

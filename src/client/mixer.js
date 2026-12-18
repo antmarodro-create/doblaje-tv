@@ -32,6 +32,7 @@ export class FinalPlayer {
     this.sources = [];
     this._prepared = false;
     this._tick = null;
+    this._pauseTimers = [];
     this.playersByRole = new Map();
     for (const t of tracks) {
       if (t.roleIndex == null) continue;
@@ -147,6 +148,30 @@ export class FinalPlayer {
     }
     this._buildSources();
     this._startClock();
+    this._schedulePauses();
+  }
+
+  // Pausas grabadas en directo: el vídeo se congela en su instante (s→e) y
+  // las pistas de audio siguen corriendo (contienen el tono de sala de esa
+  // pausa), que es exactamente lo que ocurrió en directo.
+  _schedulePauses() {
+    for (const t of this._pauseTimers) clearTimeout(t);
+    this._pauseTimers = [];
+    for (const p of this.clip?.pauses || []) {
+      if (p.e == null || p.e <= p.s) continue;
+      this._pauseTimers.push(
+        setTimeout(() => {
+          try {
+            this.video.pause();
+          } catch {}
+        }, Math.max(0, p.s) * 1000)
+      );
+      this._pauseTimers.push(
+        setTimeout(() => {
+          this.video.play().catch(() => {});
+        }, p.e * 1000)
+      );
+    }
   }
 
   pause() {
@@ -164,6 +189,8 @@ export class FinalPlayer {
   stop() {
     if (this._tick) clearInterval(this._tick);
     this._tick = null;
+    for (const t of this._pauseTimers) clearTimeout(t);
+    this._pauseTimers = [];
     for (const s of this.sources) {
       try {
         s.stop();

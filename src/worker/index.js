@@ -3,6 +3,7 @@ import { SessionRoom } from './session-do.js';
 import { getCatalog, getTrailers, searchTrailers, addTrailer, pickClip, allClips } from './catalog.js';
 import { trackExt, trackKey } from './track.js';
 import { putBlob, getBlob, exists } from './store.js';
+import { CAPTIONS } from './captions-data.js';
 
 // La clase Durable Object debe exportarse desde el módulo principal.
 export { SessionRoom };
@@ -43,6 +44,13 @@ app.get('/api/trailers', async (c) =>
 );
 
 // Buscar película por título en TMDB → resultados con su tráiler es-ES.
+// Guión de un tráiler: subtítulos en español de YouTube (si existen).
+app.get('/api/captions/:yt', (c) => {
+  const yt = String(c.req.param('yt') || '');
+  const lines = CAPTIONS[yt] || null;
+  return c.json({ youtubeId: yt, lines });
+});
+
 app.get('/api/trailers/search', async (c) => {
   const q = String(c.req.query('q') || '').trim();
   if (q.length < 2) return c.json({ results: [] });

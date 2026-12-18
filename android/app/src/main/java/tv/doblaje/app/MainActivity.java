@@ -1,16 +1,27 @@
 package tv.doblaje.app;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Contenedor nativo para Fire TV / Android TV: un WebView a pantalla completa
@@ -48,6 +59,38 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
+
+        // Micrófono: sin RECORD_AUDIO el WebView no puede grabar (los móviles
+        // que usan esta app no podrían doblar). Pedir permiso en caliente.
+        if (Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                        != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{ Manifest.permission.RECORD_AUDIO }, 1);
+        }
+
+        // Conceder al WebView el uso del micrófono cuando la web lo pida
+        // (getUserMedia). Sin esto la grabación «no hace nada».
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        boolean micOk = Build.VERSION.SDK_INT < 23
+                                || checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                                        == PackageManager.PERMISSION_GRANTED;
+                        List<String> give = new ArrayList<>();
+                        for (String r : request.getResources()) {
+                            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && micOk) {
+                                give.add(r);
+                            }
+                        }
+                        if (!give.isEmpty()) request.grant(give.toArray(new String[0]));
+                        else request.deny();
+                    }
+                });
+            }
+        });
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -101,10 +144,46 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Botón «atrás» del mando: paso a paso dentro de la app (la web decide:
+    // cierra catálogo, retrocede de fase…) y solo en el menú principal se
+    // pregunta si se quiere salir de la aplicación.
     @Override
     public void onBackPressed() {
-        if (web != null && web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        if (web == null) {
+            super.onBackPressed();
+            return;
+        }
+        web.evaluateJavascript(
+                "window.__tvBack ? String(window.__tvBack()) : 'none'",
+                new ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String value) {
+                        String v = value == null ? "" : value.replace("\"", "");
+                        if ("handled".equals(v)) {
+                            return; // ya retrocedió un paso dentro de la app
+                        }
+                        if ("root".equals(v) || web == null || !web.canGoBack()) {
+                            confirmExit();
+                        } else if (web != null) {
+                            web.goBack();
+                        }
+                    }
+                });
+    }
+
+    private void confirmExit() {
+        if (isFinishing()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("DOBLAJE TV")
+                .setMessage("¿Salir de la aplicación?")
+                .setPositiveButton("Salir", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        finish();
+                    }
+                })
+                .setNegativeButton("Seguir viendo", null)
+                .show();
     }
 
     @Override

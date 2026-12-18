@@ -86,6 +86,10 @@ try {
   await noDocScroll(tv, 'lobby');
   await shot(tv, 'tv-lobby.png');
 
+  // Botón atrás del mando: en el menú principal pide confirmación para salir.
+  const backRoot = await tv.evaluate(() => (window.__tvBack ? window.__tvBack() : 'none'));
+  log(backRoot === 'root', 'Atrás en el menú principal → pediría salir', String(backRoot));
+
   // ── 3. Catálogo: escenas con guion + tráilers YouTube + buscador ──
   await tv.click('#btn-catalog');
   await tv.waitForSelector('.movie-grid .movie-card', { timeout: 10000 });
@@ -96,6 +100,15 @@ try {
   log(nTrailers >= 4, 'Catálogo con tráilers de YouTube', `${nTrailers} tráilers`);
   await noDocScroll(tv, 'catálogo abierto');
   await shot(tv, 'tv-catalog.png');
+
+  // Atrás con el catálogo abierto → lo cierra (paso a paso, sin salir).
+  const backOv = await tv.evaluate(() => window.__tvBack());
+  const ovClosed = await tv.evaluate(() =>
+    document.querySelector('#tv-overlay').classList.contains('hidden')
+  );
+  log(backOv === 'handled' && ovClosed, 'Atrás cierra el catálogo (paso a paso)', `${backOv}/${ovClosed}`);
+  await tv.click('#btn-catalog');
+  await tv.waitForSelector('.movie-grid .movie-card', { timeout: 10000 });
 
   await tv.fill('#cat-search', 'shrek');
   await tv.waitForTimeout(400);
@@ -176,14 +189,43 @@ try {
   await shot(p1, 'phone-script.png');
   await p2.waitForSelector('.script-card .script-lines li', { timeout: 10000 });
 
-  // ── 8. Vista de grabación (con regulador de música de fondo) ──
+  // ── 8. Grabación: controles sobre el vídeo + micrófono REAL ──
   await tv.click('#btn-start');
-  await tv.waitForSelector('.now-playing', { timeout: 10000 });
+  await tv.waitForSelector('#tv-transport', { timeout: 10000 });
   await tv.waitForSelector('#np-vol', { timeout: 5000 });
   await p1.waitForSelector('.play-card', { timeout: 10000 });
-  await tv.waitForTimeout(1500);
+  // esperar a que termine la cuenta atrás (la pausa solo vale con clip arrancado)
+  await tv.waitForFunction(
+    () => {
+      const c = document.querySelector('#hud-count');
+      return !c || c.classList.contains('hidden');
+    },
+    null,
+    { timeout: 25000 }
+  );
+  await tv.waitForTimeout(800);
   const volVal = await tv.inputValue('#np-vol');
-  log(volVal === '100', 'Regulador de música de fondo visible', `valor ${volVal}`);
+  log(volVal === '100', 'Controles sobre el vídeo (pausa/parar/volumen)', `valor ${volVal}`);
+  const recSt = await p1.evaluate(() => window.__rec && window.__rec.state);
+  log(recSt === 'recording', 'El móvil graba de verdad (micrófono simulado)', String(recSt));
+
+  // Pausa desde la TV → cartel + el móvil sigue grabando; reanudar → normal.
+  await tv.click('#t-pause');
+  await tv.waitForFunction(
+    () => !document.querySelector('#hud-paused')?.classList.contains('hidden'),
+    null,
+    { timeout: 5000 }
+  );
+  const recPaused = await p1.evaluate(() => window.__rec && window.__rec.state);
+  log(recPaused === 'recording', 'Pausa en la TV: cartel visible y grabación viva', String(recPaused));
+  await shot(tv, 'tv-paused.png');
+  await tv.click('#t-pause');
+  await tv.waitForFunction(
+    () => document.querySelector('#hud-paused')?.classList.contains('hidden'),
+    null,
+    { timeout: 5000 }
+  );
+  log(true, 'Reanudar vuelve a la grabación normal');
   await noDocScroll(tv, 'grabación');
   await shot(tv, 'tv-playing.png');
   await shot(p1, 'phone-playing.png');

@@ -8,6 +8,7 @@ function freshRoom(code) {
     phase: 'lobby', // lobby | preview | scripts | playing | collecting | final
     clip: null,
     clipStart: null, // reloj de la TV (Date.now de la TV) en el t=0 del clip
+    pauses: [], // [{s,e,w}] pausas en tiempo de clip (w = Date.now del DO al pausar)
     players: [],
     createdAt: Date.now()
   };
@@ -62,6 +63,8 @@ export class SessionRoom {
       phase: this.room.phase,
       clip: this.room.clip,
       clipStart: this.room.clipStart,
+      pauses: (this.room.pauses || []).map((p) => ({ s: p.s, e: p.e })),
+      paused: (this.room.pauses || []).some((p) => p.e == null),
       players: this.room.players.map((p) => ({
         id: p.id,
         name: p.name,
@@ -204,12 +207,24 @@ export class SessionRoom {
             castellano: !!m.clip.castellano,
             durationSec: 0,
             free: true,
-            roles: []
+            roles: [],
+            // Guión del tráiler (subtítulos) para mostrar en los móviles.
+            caption: Array.isArray(m.clip.caption)
+              ? m.clip.caption
+                  .filter((l) => l && typeof l.text === 'string')
+                  .slice(0, 300)
+                  .map((l) => ({
+                    t: Number(l.t) || 0,
+                    d: Math.min(30, Math.max(0.3, Number(l.d) || 2)),
+                    text: l.text.slice(0, 220)
+                  }))
+              : null
           };
         }
         if (m.phase === 'lobby') {
           this.room.clip = null;
           this.room.clipStart = null;
+          this.room.pauses = [];
           for (const p of this.room.players) {
             p.roleIndex = null;
             p.shared = false;
@@ -217,6 +232,7 @@ export class SessionRoom {
             p.recStartClipTime = 0;
           }
         }
+        if (m.phase === 'preview') this.room.pauses = [];
         this.room.phase = m.phase;
         await this.save();
         this.broadcastState();
@@ -229,6 +245,7 @@ export class SessionRoom {
           return;
         }
         // Si ya hay un tráiler de YouTube seleccionado, se conserva (doblaje libre).
+        this.room.pauses = [];
         const keepFree = this.room.clip && this.room.clip.source === 'youtube';
         const clip = keepFree
           ? this.room.clip
@@ -261,13 +278,38 @@ export class SessionRoom {
           p.uploaded = false;
           p.recStartClipTime = 0;
         }
+        this.room.pauses = [];
         this.room.clipStart = Number(m.clipStart) || Date.now() + 3000;
         this.room.phase = 'playing';
         await this.save();
         this.broadcastState();
         break;
       }
+      case 'pause': {
+        // Pausa durante la grabación: la TV congela el vídeo; los móviles siguen
+        // grabando (tono de sala) para que la mezcla final quede alineada.
+        if (this.room.phase !== 'playing' || !this.room.clipStart) break;
+        if (Date.now() < this.room.clipStart) break; // nada antes de arrancar
+        if (!this.room.pauses) this.room.pauses = [];
+        if (this.room.pauses.some((p) => p.e == null)) break; // ya pausado
+        this.room.pauses.push({ s: Number(m.ct) || 0, e: null, w: Date.now() });
+        await this.save();
+        this.broadcastState();
+        break;
+      }
+      case 'resume': {
+        const open = (this.room.pauses || []).find((p) => p.e == null);
+        if (!open) break;
+        // e en tiempo de clip: lo congelado + lo que ha tardado el anfitrión en reanudar
+        open.e = open.s + Math.max(0, (Date.now() - (open.w || Date.now())) / 1000);
+        await this.save();
+        this.broadcastState();
+        break;
+      }
       case 'record-end': {
+        // Si estaba en pausa, ciérrala para que la mezcla final la respete.
+        const open = (this.room.pauses || []).find((p) => p.e == null);
+        if (open) open.e = open.s + Math.max(0, (Date.now() - (open.w || Date.now())) / 1000);
         this.room.phase = 'collecting';
         await this.save();
         this.broadcastState();
@@ -418,7 +460,7 @@ export class SessionRoom {
 
     if (path.endsWith('/tracks')) {
       return json({
-        clip: this.room.clip,
+        clip: this.room.clip ? { ...this.room.clip, pauses: this.room.pauses || [] } : null,
         players: this.room.players
           .filter((p) => p.uploaded)
           .map((p) => ({

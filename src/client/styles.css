@@ -517,3 +517,51 @@ body.mode-tv .clip-btn { font-size: 18px; min-height: 64px; }
 
 .play-card.free .turn-banner { animation-duration: 1.4s; }
 .script-card.free { border-top-color: #4cc9f0; }
+
+/* ── Grabación: vídeo a pantalla completa con controles encima ── */
+.tv-root[data-phase='playing'] .tv-main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.tv-root[data-phase='playing'] .tv-panel { display: none; }
+.tv-root[data-phase='playing'] .tv-screen {
+  border-radius: 0; border-color: transparent;
+  aspect-ratio: auto; max-height: none; min-height: 0; height: auto;
+}
+
+.tv-transport {
+  pointer-events: auto;
+  align-self: center;
+  display: flex; align-items: center; gap: 16px;
+  padding: 10px 20px; border-radius: 999px;
+  background: rgba(8, 12, 24, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.55);
+  margin-bottom: 12px; z-index: 30;
+}
+.tv-transport .btn.tp {
+  min-height: 52px; font-size: 18px; padding: 0 22px;
+  background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.22);
+}
+.tv-transport .btn.tp:hover, .tv-transport .btn.tp:focus-visible { background: rgba(255, 255, 255, 0.16); }
+.tv-transport .btn.tp.danger { border-color: #7a2b35; color: #ff8a94; }
+.tv-transport .vol-row { background: transparent; border: none; padding: 0; min-width: 190px; gap: 10px; }
+.tv-transport .vol-row input[type='range'] { width: 110px; }
+.tv-root[data-phase='playing'] .tv-hud .hud-caption { bottom: 104px; }
+
+.hud-paused {
+  position: absolute; inset: 0; z-index: 22;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.52);
+  color: #fff; font-size: clamp(30px, 6vh, 64px); font-weight: 800;
+  letter-spacing: 0.08em; text-shadow: 0 4px 18px rgba(0, 0, 0, 0.8);
+}
+
+/* ── Móvil: estado de la grabación y pausa ── */
+.pause-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: #3a2f10; border: 1px solid #8a6d1f; color: #ffd97a;
+  border-radius: 999px; padding: 6px 14px; font-weight: 800; font-size: 15px;
+}
+.mic-badge.err { background: #3a1220; border-color: #7a2438; color: #ff8fa3; }
+.mic-badge.idle { opacity: 0.85; }

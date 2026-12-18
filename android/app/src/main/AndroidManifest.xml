@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Micrófono: imprescindible para doblar desde los móviles con la app. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Sin leanback required: la app también funciona en móvil/tablet -->
 
     <!-- Fire TV: la parrilla usa el icono android:icon en 16:9 para llenar la
