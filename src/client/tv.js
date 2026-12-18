@@ -36,7 +36,7 @@ export function mountTV(root) {
   let bedVol = 100; // % de música de fondo durante la grabación
 
   root.innerHTML = `
-    <div class="tv-root">
+    <div class="tv-root" data-phase="lobby">
       <header class="tv-top">
         <div class="brand">🎬 <b>DOBLAJE&nbsp;TV</b><span class="brand-sub">el móvil es el micrófono</span></div>
         <div class="tv-session" id="tv-session"></div>
@@ -44,6 +44,7 @@ export function mountTV(root) {
       <main class="tv-main">
         <section class="tv-screen" id="tv-screen">
           <video id="tv-video" playsinline preload="auto"></video>
+          <span class="vid-debug" id="vid-debug" hidden></span>
           <div class="tv-hud" id="tv-hud"></div>
           <div class="tv-play-guard hidden" id="tv-play-guard">
             <button data-focus class="btn primary big" id="btn-guard-play">▶ DAR AL PLAY</button>
@@ -78,6 +79,48 @@ export function mountTV(root) {
     if (state && state.phase === 'playing' && !endedSent && conn) {
       endedSent = true;
       conn.send({ t: 'record-end' });
+    }
+  });
+
+  // ── Diagnóstico en pantalla (Fire TV) ──
+  // Muestra el estado real del <video>: tiempo, readyState, tamaño en px,
+  // pausa y código de error. Si el WebView pausa al arrancar (bug conocido
+  // en algunos Fire TV), se reintenta hasta3 veces mientras deba reproducir.
+  const vidDebug = qs('#vid-debug');
+  let playRetries = 0;
+  const updateVidDebug = () => {
+    if (!vidDebug) return;
+    const r = video.getBoundingClientRect();
+    vidDebug.hidden = false;
+    vidDebug.textContent =
+      `▶${video.currentTime.toFixed(1)} rs${video.readyState} ${Math.round(r.width)}×${Math.round(r.height)}` +
+      `${video.paused ? ' ⏸' : ''}${video.error ? ' e' + video.error.code : ''}` +
+      ` v:${vocal ? (vocal.ready ? 'ok' : '…') + '/' + (vocal.ctx ? vocal.ctx.state : '?') : 'sin'}`;
+  };
+  video.addEventListener('timeupdate', updateVidDebug);
+  video.addEventListener('loadeddata', updateVidDebug);
+  video.addEventListener('error', updateVidDebug);
+  video.addEventListener('play', updateVidDebug);
+  video.addEventListener('playing', () => {
+    playRetries = 0;
+    updateVidDebug();
+  });
+  video.addEventListener('pause', () => {
+    updateVidDebug();
+    const phase = state?.phase;
+    if (
+      ['preview', 'scripts', 'playing'].includes(phase) &&
+      video.currentTime > 0 &&
+      !video.ended &&
+      video.style.display !== 'none' &&
+      playRetries < 3
+    ) {
+      playRetries++;
+      setTimeout(() => {
+        if (video.paused && ['preview', 'scripts', 'playing'].includes(state?.phase)) {
+          video.play().catch(() => {});
+        }
+      }, 400);
     }
   });
 
@@ -323,6 +366,10 @@ export function mountTV(root) {
     if (el) el.textContent = `· ${online} jugador${online === 1 ? '' : 'es'} en línea`;
 
     ensureMedia();
+
+    // Layout por fase: el lobby va a ancho completo (sin columna de vídeo).
+    const tvRoot = qs('.tv-root');
+    if (tvRoot) tvRoot.dataset.phase = state.phase || 'lobby';
 
     if (changed) {
       lastFocusId = document.activeElement?.id || null;
