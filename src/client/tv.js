@@ -79,6 +79,29 @@ export function mountTV(root) {
 
   boot();
 
+  // ── Pantalla completa en la tele ──
+  // Se intenta al cargar (algunos TV browsers lo permiten sin gesto) y se
+  // reintenta con el primer toque/mando por si el navegador exige gesto.
+  function tryFullscreen() {
+    try {
+      const el = document.documentElement;
+      if (!document.fullscreenElement && el.requestFullscreen) {
+        const p = el.requestFullscreen({ navigationUI: 'hide' });
+        if (p && p.catch) p.catch(() => {});
+      }
+    } catch {}
+  }
+  tryFullscreen();
+  const unlockFs = () => {
+    tryFullscreen();
+    window.removeEventListener('pointerdown', unlockFs);
+    window.removeEventListener('keydown', unlockFs);
+    window.removeEventListener('touchstart', unlockFs);
+  };
+  window.addEventListener('pointerdown', unlockFs);
+  window.addEventListener('keydown', unlockFs);
+  window.addEventListener('touchstart', unlockFs);
+
   async function boot() {
     try {
       if (code) {
