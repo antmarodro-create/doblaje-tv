@@ -10,7 +10,6 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.view.View;
 import android.view.WindowManager;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -43,10 +42,9 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         web = new WebView(this);
-        // Render por software en el WebView: en varios Fire TV el compósitor
-        // GPU no dibuja los frames de vídeo (audio sí suena, imagen en negro).
-        // Con la capa por software los frames se rasterizan en CPU y se ven.
-        web.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        // NOTA: setLayerType(SOFTWARE) se probó para el vídeo negro y NO lo
+        // arregló (además ralentizaba todo el mando). El fix real es quemar la
+        // primera capa de vídeo desde la web (src/client/warmup.js).
         setContentView(web);
 
         WebSettings s = web.getSettings();
@@ -93,6 +91,13 @@ public class MainActivity extends Activity {
         });
 
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                // Etiqueta de versión visible en el strip de diagnóstico de la TV
+                // (para saber en una foto qué APK está corriendo).
+                view.evaluateJavascript("window.__apk='r6';", null);
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 Uri u = req.getUrl();

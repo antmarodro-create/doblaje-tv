@@ -1,9 +1,11 @@
 import { connect } from './conn.js';
 import { qs, esc, toast, fmtTime, param, getJSON } from './ui.js';
 import { FinalPlayer, loadTracks } from './mixer.js';
+import { burnFirstVideoLayer } from './warmup.js';
 
 // Vista del jugador: el micrófono del móvil + su guión.
 export function mountPlayer(root) {
+  burnFirstVideoLayer(); // Fire OS: quemar la capa de vídeo rota (si el móvil usa la app)
   let code = (param('c') || '').toUpperCase().trim();
   let conn = null;
   let state = null;

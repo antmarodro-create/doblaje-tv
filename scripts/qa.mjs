@@ -90,6 +90,15 @@ try {
   const backRoot = await tv.evaluate(() => (window.__tvBack ? window.__tvBack() : 'none'));
   log(backRoot === 'root', 'Atrás en el menú principal → pediría salir', String(backRoot));
 
+  // Warm-up de Fire OS: el vídeo mudo de2px debe estar reproduciéndose
+  // (quema la primera capa del compositor antes que cualquier escena).
+  const warm = await tv.evaluate(() => {
+    const vids = [...document.querySelectorAll('video')];
+    const w = vids.find((v) => (v.src || '').startsWith('data:video/mp4'));
+    return { exists: !!w, playing: !!w && !w.paused && w.readyState >= 2 };
+  });
+  log(warm.exists && warm.playing, 'Vídeo warm-up reproduciéndose (capa quemada)', JSON.stringify(warm));
+
   // ── 3. Catálogo: escenas con guion + tráilers YouTube + buscador ──
   await tv.click('#btn-catalog');
   await tv.waitForSelector('.movie-grid .movie-card', { timeout: 10000 });

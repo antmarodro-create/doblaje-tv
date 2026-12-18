@@ -4,9 +4,11 @@ import { qs, esc, toast, fmtTime, pushBack, getJSON } from './ui.js';
 import { FinalPlayer, loadTracks, downloadBlob } from './mixer.js';
 import { YTPlayer } from './youtube.js';
 import { VocalChain } from './audio.js';
+import { burnFirstVideoLayer } from './warmup.js';
 
 // Pantalla principal (Fire TV / navegador de la TV). Es el reloj maestro.
 export function mountTV(root) {
+  burnFirstVideoLayer(); // Fire OS: quemar la capa de vídeo rota antes que la escena
   let code = null;
   let conn = null;
   let state = null;
@@ -97,10 +99,12 @@ export function mountTV(root) {
     vidDebug.hidden = false;
     vidDebug.textContent =
       (isYT() && hr
-        ? `YT ${Math.round(hr.width)}×${Math.round(hr.height)}`
+        ? `YT ${Math.round(hr.width)}×${Math.round(hr.height)} st${yt && yt._state != null ? yt._state : '-'} t${yt ? Math.round(yt.getCurrentTime() || 0) : 0}`
         : `▶${video.currentTime.toFixed(1)} rs${video.readyState} ${Math.round(r.width)}×${Math.round(r.height)}` +
           `${video.paused ? ' ⏸' : ''}${video.error ? ' e' + video.error.code : ''}`) +
-      ` v:${vocal ? (vocal.ready ? 'ok' : '…') + '/' + (vocal.ctx ? vocal.ctx.state : '?') : 'sin'}`;
+      ` v:${vocal ? (vocal.ready ? 'ok' : '…') + '/' + (vocal.ctx ? vocal.ctx.state : '?') : 'sin'}` +
+      ` apk:${window.__apk || 'web'}` +
+      (window.__warmupBurnt ? ' burn✓' : '');
   };
   // Ticker: el badge se actualiza aunque el clip sea de YouTube (sin eventos
   // de <video>) para que siempre se pueda leer en una foto de la TV.

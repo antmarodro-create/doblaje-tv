@@ -1,8 +1,10 @@
 import { qs, esc, toast, param, getJSON, fmtTime } from './ui.js';
 import { FinalPlayer } from './mixer.js';
+import { burnFirstVideoLayer } from './warmup.js';
 
 // Reproductor del resultado de una partida terminada: /watch?c=ABCD
 export async function mountWatch(root) {
+  burnFirstVideoLayer(); // Fire OS: quemar la capa de vídeo rota antes del resultado
   const code = (param('c') || '').toUpperCase();
   root.innerHTML = `<div class="watch-root"><div class="card center" id="w-body"><div class="spinner"></div><h2>Cargando…</h2></div></div>`;
   const body = qs('#w-body');
