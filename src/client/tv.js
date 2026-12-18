@@ -515,6 +515,22 @@ export function mountTV(root) {
         yt.setVolume(Math.max(1, Math.round(bedVol * 0.6)));
         yt.seekTo(0);
         yt.play();
+        // Esperar a que YouTube arranque de verdad antes de las pistas de
+        // audio: si no, el buffering del iframe despega las voces de los
+        // subtítulos (reloj del AudioContext ≠ reloj de YouTube).
+        await new Promise((res) => {
+          const t0 = Date.now();
+          const poll = setInterval(() => {
+            let t = 0;
+            try {
+              t = yt.getCurrentTime() || 0;
+            } catch {}
+            if (t > 0.05 || Date.now() - t0 > 2500) {
+              clearInterval(poll);
+              res();
+            }
+          }, 100);
+        });
         startAll();
         startClock();
       },

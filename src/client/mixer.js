@@ -68,7 +68,7 @@ export class FinalPlayer {
       } catch {}
     }
     this.sources = [];
-    const t0 = this.ctx.currentTime + 0.08;
+    const t0 = this.ctx.currentTime + 0.02;
     this.tracks.forEach((t, i) => {
       const buf = this.buffers[i];
       if (!buf) return;
@@ -127,9 +127,26 @@ export class FinalPlayer {
       this.video.muted = true;
     }
     this.video.currentTime = 0;
+    // PRIMERO el vídeo y DESPUÉS las pistas: si arrancan en relojes distintos
+    // (AudioContext vs elemento de vídeo), las voces se despegan de los
+    // subtítulos quemados y de la imagen.
+    await this.video.play().catch(() => {});
+    if (!this.video.paused && this.video.currentTime <= 0) {
+      await new Promise((res) => {
+        const on = () => {
+          clearTimeout(t);
+          this.video.removeEventListener('playing', on);
+          res();
+        };
+        const t = setTimeout(() => {
+          this.video.removeEventListener('playing', on);
+          res();
+        }, 800);
+        this.video.addEventListener('playing', on);
+      });
+    }
     this._buildSources();
     this._startClock();
-    await this.video.play();
   }
 
   pause() {
