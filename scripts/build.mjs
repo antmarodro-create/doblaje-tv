@@ -33,4 +33,9 @@ for (const dir of ['clips', 'backdrops']) {
   if (existsSync(src)) cpSync(src, path.join(dist, 'media', dir), { recursive: true });
 }
 
+// APK Fire TV publicado para Downloader:
+// https://dubtv.antmarodro.workers.dev/DoblajeTV-firetv.apk
+const apk = path.join(root, 'DoblajeTV-firetv.apk');
+if (existsSync(apk)) cpSync(apk, path.join(dist, 'DoblajeTV-firetv.apk'));
+
 console.log('✔ build OK → dist/');

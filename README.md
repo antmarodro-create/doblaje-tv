@@ -57,7 +57,8 @@ sin turnos ni guion — todos a la vez, como un karaoke de verdad.
   móviles se puede «Añadir a pantalla de inicio» y arranca sin pantalla de direcciones.
 - **APK para Fire TV / Android TV** (`android/`): contenedor nativo con **leanback**
   (aparece en «Apps» del Fire TV), WebView a pantalla completa, reproducción sin gesto,
-  pantalla siempre encendida y banner de TV.
+  pantalla siempre encendida y **icono de parrilla 16:9 a sangre** (llena la casilla
+  rectangular de Fire TV; `android:banner` se ignora en apps sideloaded).
 
 ```bash
 # Compilar el APK (JDK 17/21 + Android SDK)
@@ -67,6 +68,17 @@ gradle -p android assembleDebug
 adb connect FIRETV_IP:5555
 adb install -r DoblajeTV-firetv.apk
 ```
+
+### Instalar en Fire TV con Downloader
+
+Descarga directa (sin GitHub ni cuenta):
+
+**<https://dubtv.antmarodro.workers.dev/DoblajeTV-firetv.apk>**
+
+En la Fire TV: abrir **Downloader** → pegar la URL → **Instalar**. Si ya tenías
+una versión anterior, **desinstala antes la app** (Ajustes → Aplicaciones →
+Doblaje TV → Desinstalar): Fire OS guarda en caché la imagen de la parrilla y
+solo se refresca al desinstalar.
 
 La URL inicial es un recurso editable: `android/app/src/main/res/values/strings.xml`
 (`home_url`). También arranca con cualquier URL:

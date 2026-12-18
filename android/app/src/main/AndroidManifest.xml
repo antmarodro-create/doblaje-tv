@@ -4,9 +4,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Sin leanback required: la app también funciona en móvil/tablet -->
 
+    <!-- Fire TV: la parrilla usa el icono android:icon en 16:9 para llenar la
+         casilla rectangular (un icono cuadrado sale con barras grises a los
+         lados). android:banner se ignora en apps sideloaded. -->
     <application
         android:label="@string/app_name"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/banner"
         android:banner="@drawable/banner"
         android:usesCleartextTraffic="true"
         android:hardwareAccelerated="true"
@@ -15,6 +18,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:icon="@drawable/banner"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="landscape"
