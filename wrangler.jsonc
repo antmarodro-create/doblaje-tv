@@ -14,12 +14,12 @@
     ]
   },
   "migrations": [
-    { "tag": "v1", "new_classes": ["SessionRoom"] }
+    { "tag": "v1", "new_sqlite_classes": ["SessionRoom"] }
   ],
   "kv_namespaces": [
     {
       "binding": "RECORDINGS",
-      "id": "dubtvrecordings000000000000000000"
+      "id": "6ab63abafe5f4600b195525405c13caa"
     }
   ],
   "vars": {

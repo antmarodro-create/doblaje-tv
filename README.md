@@ -5,6 +5,8 @@ se ve un fragmento de película con el **audio original en español de España**
 se unen con un QR desde sus móviles, reciben un personaje y su guion, **graban su voz**
 y el resultado se mezcla y se proyecta en la tele.
 
+**En vivo**: [dubtv.antmarodro.workers.dev/tv](https://dubtv.antmarodro.workers.dev/tv)
+
 **Gratis de punta a punta**: Cloudflare Workers (hobby) + YouTube (embeds oficiales) +
 Workers KV para grabaciones (tier gratis, **sin tarjeta**, borrado automático a los 30 días).
 
