@@ -1,5 +1,7 @@
 // Service worker: la app arranca aunque la red vaya lenta (modo PWA).
 // La API y los WebSockets siempre van por red.
+// NOTA: build.mjs reescribe CACHE con un hash del shell en cada build
+// (si no, el cache-first serviría el JS viejo para siempre tras cada deploy).
 const CACHE = 'dubtv-v1';
 const SHELL = ['/', '/styles.css', '/assets/app.js', '/icon-512.png', '/manifest.webmanifest'];
 

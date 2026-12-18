@@ -1,6 +1,7 @@
 // Build del frontend: bundle JS con esbuild + copia estáticos a dist/.
 import { build } from 'esbuild';
-import { cpSync, mkdirSync, rmSync, existsSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -38,4 +39,19 @@ for (const dir of ['clips', 'backdrops']) {
 const apk = path.join(root, 'DoblajeTV-firetv.apk');
 if (existsSync(apk)) cpSync(apk, path.join(dist, 'DoblajeTV-firetv.apk'));
 
-console.log('✔ build OK → dist/');
+// Versión del service worker derivada del contenido del shell: cada deploy
+// cambia los bytes de sw.js y el navegador invalida la caché cache-first
+// (sin esto, los usuarios se quedarían con el JS anterior para siempre).
+const swHash = createHash('sha256')
+  .update(readFileSync(path.join(dist, 'index.html')))
+  .update(readFileSync(path.join(dist, 'styles.css')))
+  .update(readFileSync(path.join(dist, 'assets/app.js')))
+  .digest('hex')
+  .slice(0, 10);
+const swPath = path.join(dist, 'sw.js');
+const swSrc = readFileSync(swPath, 'utf8');
+const swOut = swSrc.replace("const CACHE = 'dubtv-v1'", `const CACHE = 'dubtv-${swHash}'`);
+if (swOut === swSrc) throw new Error('sw.js: marcador de caché "dubtv-v1" no encontrado');
+writeFileSync(swPath, swOut);
+
+console.log(`✔ build OK → dist/ (sw dubtv-${swHash})`);
